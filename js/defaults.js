@@ -6,7 +6,7 @@
   const DB_VERSION = 5;
   const BACKUP_SCHEMA_VERSION = 5;
   const APP_VERSION = '5.0.0';
-  const BACKUP_REMINDER_DAYS = 30;
+  const BACKUP_REMINDER_DAYS = 14;
   const JOURNAL_WINDOW_HOURS = 24;
   const JOURNAL_WINDOW_MS = JOURNAL_WINDOW_HOURS * 60 * 60 * 1000;
   const MAX_PHOTO_BYTES = 150000; // 150 KB decimal hard cap
@@ -15,7 +15,7 @@
   const RUN_PR_DISTANCES = [400, 1000, 3000, 5000];
   const DEFAULT_RUN_TARGETS = { me: 180, brother: null };
   const DEFAULT_RUN_REFERENCES = {
-    me: { distanceMeters: 1000, durationSeconds: 235, label: 'Previous reported best (reference only)' },
+    me: null,
     brother: null
   };
 
@@ -468,7 +468,7 @@
     lowPerfMode: false,
     runTargets: { me: 180, brother: null },
     runReferences: {
-      me: { distanceMeters: 1000, durationSeconds: 235, label: 'Previous reported best (reference only)' },
+      me: null,
       brother: null
     },
     recoveryRuleStartDate: null,

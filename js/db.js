@@ -221,16 +221,9 @@
     }
 
     async function ensureInitialWeight() {
-      const existing = await getAll('weights');
-      if (!existing || existing.length === 0) {
-        const init = root.SevenDefaults.INITIAL_WEIGHT_ENTRY;
-        await put('weights', {
-          date: init.date,
-          weight: init.weight,
-          note: init.note || '',
-          updatedAt: Date.now()
-        });
-      }
+      // Do not seed a hardcoded body weight on fresh installs so any user starts cleanly.
+      // Existing saved weights are always preserved untouched.
+      return;
     }
 
     async function saveSettings(settings) {

@@ -94,7 +94,7 @@ test('DB version kept at 5; old records & backup export/import work; Shield sick
 
   const appJs = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
   assert.ok(appJs.includes('Shield is only for sick or injured days'));
-  assert.ok(fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8').includes('seven-v5.6.0'));
+  assert.ok(fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8').includes('seven-v5.7.0'));
 });
 
 const failed = results.filter(r => !r.pass).length;

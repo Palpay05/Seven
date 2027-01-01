@@ -2349,6 +2349,17 @@
         }).join('') +
         '<button type="button" class="btn mt-8" id="saveSchedBtn">Save schedule</button>' +
       '</section>' +
+      '<section class="card"><div class="card-title"><span>Starting PRs</span></div>' +
+        '<p class="card-subtitle">Set your own PR for each exercise (Pull-Up &amp; Push-Up are max reps in 1 unbroken set).</p>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label for="setPrBench">Bench Press (kg)</label><input type="number" id="setPrBench" step="0.5" min="0" value="' + ((s.prStarts && s.prStarts.bench) || 80) + '"></div>' +
+          '<div class="field"><label for="setPrSquat">Squat (kg)</label><input type="number" id="setPrSquat" step="0.5" min="0" value="' + ((s.prStarts && s.prStarts.squat) || 125) + '"></div>' +
+          '<div class="field"><label for="setPrDeadlift">Deadlift (kg)</label><input type="number" id="setPrDeadlift" step="0.5" min="0" value="' + ((s.prStarts && s.prStarts.deadlift) || 150) + '"></div>' +
+          '<div class="field"><label for="setPrPullup">Pull-Up (reps)</label><input type="number" id="setPrPullup" step="1" min="0" value="' + ((s.prStarts && s.prStarts.pullup) || 12) + '"></div>' +
+          '<div class="field"><label for="setPrPushup">Push-Up (reps)</label><input type="number" id="setPrPushup" step="1" min="0" value="' + ((s.prStarts && s.prStarts.pushup) || 50) + '"></div>' +
+        '</div>' +
+        '<button type="button" class="btn mt-8" id="savePrStartsBtn">Save PRs</button>' +
+      '</section>' +
       '<section class="card"><div class="card-title"><span>Links & tendon block</span></div>' +
         '<div class="field"><label>Sunday stretch YouTube URL</label><input type="url" id="stretchUrlInput" value="' + UI.esc(s.sundayStretchUrl || '') + '"></div>' +
         '<label class="check-row mb-8"><input type="checkbox" id="tendonEnabledToggle" ' + (s.tendonBlock && s.tendonBlock.enabled ? 'checked' : '') + '><span>Show tendon block in Workout</span></label>' +
@@ -2420,6 +2431,27 @@
       await db.put('scheduleHistory', snap);
       state.scheduleHistory = await db.getAllScheduleHistory();
       UI.showToast('Schedule updated for today forward');
+    };
+    main.querySelector('#savePrStartsBtn').onclick = async function () {
+      const bench = Number(main.querySelector('#setPrBench').value);
+      const squat = Number(main.querySelector('#setPrSquat').value);
+      const deadlift = Number(main.querySelector('#setPrDeadlift').value);
+      const pullup = Number(main.querySelector('#setPrPullup').value);
+      const pushup = Number(main.querySelector('#setPrPushup').value);
+      state.settings.prStarts = {
+        bench: Number.isFinite(bench) && bench >= 0 ? bench : 0,
+        squat: Number.isFinite(squat) && squat >= 0 ? squat : 0,
+        deadlift: Number.isFinite(deadlift) && deadlift >= 0 ? deadlift : 0,
+        pullup: Number.isFinite(pullup) && pullup >= 0 ? Math.round(pullup) : 0,
+        pushup: Number.isFinite(pushup) && pushup >= 0 ? Math.round(pushup) : 0
+      };
+      state.settings.maxes = {
+        bench: state.settings.prStarts.bench,
+        squat: state.settings.prStarts.squat,
+        deadlift: state.settings.prStarts.deadlift
+      };
+      await db.saveSettings(state.settings);
+      UI.showToast('PRs saved');
     };
     main.querySelector('#saveLinksBtn').onclick = async function () {
       state.settings.sundayStretchUrl = main.querySelector('#stretchUrlInput').value.trim();
