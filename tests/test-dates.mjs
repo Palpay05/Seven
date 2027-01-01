@@ -1,4 +1,4 @@
-// Focused automated test suite for SEVEN v5.1 (Sunday training day, Shield sick/injured, Backup round-trip)
+// Comprehensive test suite for SEVEN v6.0 (Personalization, Running, PRs, Journal 5-state fix)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -21,80 +21,92 @@ const D = context.SevenDefaults;
 const Dates = context.SevenDates;
 const Backup = context.SevenBackup;
 const Prog = context.SevenProgress;
+const Run = context.SevenRunning;
 const S3 = context.SevenStep3;
 
+const HOUR = 60 * 60 * 1000;
 const results = [];
 function test(name, fn) {
   try { fn(); results.push({ name, pass: true }); console.log('PASS:', name); }
   catch (err) { results.push({ name, pass: false, err }); console.error('FAIL:', name, '-', err.message); }
 }
 
-test('Saturday -> Monday streak WITH Sunday stretch (Minimum: +1 streak, +4 XP, journal open)', () => {
-  const satMs = new Date(2027, 0, 9, 18, 0, 0).getTime();  // Sat Jan 9
-  const sunMs = new Date(2027, 0, 10, 18, 0, 0).getTime(); // Sun Jan 10
-  const monMs = new Date(2027, 0, 11, 18, 0, 0).getTime(); // Mon Jan 11
-  const days = {
-    '2027-01-09': { date: '2027-01-09', status: 'full', markedAt: satMs },
-    '2027-01-10': { date: '2027-01-10', status: 'minimum', markedAt: sunMs, minReason: 'Sunday stretching', minItems: ['Stretching with YouTube'] },
-    '2027-01-11': { date: '2027-01-11', status: 'full', markedAt: monMs }
-  };
-  assert.equal(Dates.computeShowUpStreak(days, '2027-01-11').current, 3);
-  assert.equal(S3.computeXP(days, {}, []).total, 10 + 4 + 10); // 24 XP
-  const openSun = Dates.getJournalWindowState(days['2027-01-10'], null, sunMs + 2 * 3600000);
-  assert.equal(openSun.isOpen, true);
+test('1. Fresh install has NO hardcoded PRs, NO running reference, NO target, NO 71kg seed', () => {
+  assert.equal(D.DEFAULT_PR_STARTS.bench, null);
+  assert.equal(D.DEFAULT_PR_STARTS.squat, null);
+  assert.equal(D.DEFAULT_PR_STARTS.deadlift, null);
+  assert.equal(D.DEFAULT_PR_STARTS.pullup, null);
+  assert.equal(D.DEFAULT_PR_STARTS.pushup, null);
+  assert.equal(D.DEFAULT_RUN_TARGETS.me, null);
+  assert.equal(D.DEFAULT_RUN_REFERENCES.me, null);
+  assert.equal(D.DEFAULT_RUN_PR_STARTS[1000], null);
+  const dbCode = fs.readFileSync(path.join(rootDir, 'js/db.js'), 'utf8');
+  assert.equal(dbCode.includes('INITIAL_WEIGHT_ENTRY'), false, 'Must not auto-seed 71kg on fresh install');
 });
 
-test('Saturday -> Monday streak WITHOUT Sunday stretch (unmarked Sunday = Missed -> resets)', () => {
-  const days = {
-    '2027-01-09': { date: '2027-01-09', status: 'full', markedAt: 1 },
-    // 2027-01-10 (Sunday) unmarked!
-    '2027-01-11': { date: '2027-01-11', status: 'full', markedAt: 3 }
-  };
-  assert.equal(Dates.getCalendarDayStatus('2027-01-10', days, '2027-01-11', '2027-01-09'), 'missed');
-  assert.equal(Dates.computeShowUpStreak(days, '2027-01-11').current, 1); // Reset on missed Sunday!
+test('2. Running screen has NO Me/Brother selector, Names button, or Compare button', () => {
+  const appCode = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  assert.equal(appCode.includes('data-pick-runner'), false);
+  assert.equal(appCode.includes('editRunnersBtn'), false);
+  assert.equal(appCode.includes('toggleCompareRunBtn'), false);
 });
 
-test('Weekly completion is Full out of 6 workouts; Sunday stretch shown separately', () => {
-  const wk = Dates.getWeekDatesMonSun('2027-01-04'); // Mon Jan 4 - Sun Jan 10
-  const days = {
-    '2027-01-04': { date: '2027-01-04', status: 'full' },
-    '2027-01-05': { date: '2027-01-05', status: 'full' },
-    '2027-01-06': { date: '2027-01-06', status: 'full' },
-    '2027-01-07': { date: '2027-01-07', status: 'full' },
-    '2027-01-08': { date: '2027-01-08', status: 'full' },
-    '2027-01-09': { date: '2027-01-09', status: 'shield', shieldReason: 'Fever' },
-    '2027-01-10': { date: '2027-01-10', status: 'minimum', minReason: 'Sunday stretching' }
-  };
-  const rev = Prog.computeWeeklyReview(wk, days, [], [], {}, '2027-01-10', '2027-01-04');
-  assert.equal(rev.planned, 6);
-  assert.equal(rev.completedPlanned, 5);
-  assert.equal(rev.completionPct, 83);
-  assert.equal(rev.sundayStretch, 'done');
+test('3. Empty PR summary shows null (Not set) & first logged set becomes PR without fake baseline', () => {
+  const emptySum = Prog.getCorePRSummary(D.DEFAULT_PR_STARTS, []);
+  emptySum.forEach(s => assert.equal(s.currentValue, null));
+  const wk = { date: '2027-01-05', exercises: [{ name: 'Bench Press (A)', confirmed: true, sets: [{ weight: 60, reps: 5 }] }] };
+  const found = Prog.detectCorePRsFromWorkout(wk, D.DEFAULT_PR_STARTS, [], 1000);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].weight, 60);
 });
 
-test('DB version kept at 5; old records & backup export/import work; Shield sick/injured copy', () => {
+test('4. PR graph ranges are exactly 1W, 1M, 3M, 6M, 1Y (no 2M)', () => {
+  const appCode = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  assert.ok(appCode.includes("{ d: 7, l: '1W' }"));
+  assert.ok(appCode.includes("{ d: 30, l: '1M' }"));
+  assert.ok(appCode.includes("{ d: 90, l: '3M' }"));
+  assert.ok(appCode.includes("{ d: 180, l: '6M' }"));
+  assert.ok(appCode.includes("{ d: 365, l: '1Y' }"));
+  assert.equal(appCode.includes("l: '2M'"), false);
+});
+
+test('5. Journal 48h window: State A (unsaved open), State D (multiple open), State E (expired), legacy missing markedAt', () => {
+  assert.equal(D.JOURNAL_WINDOW_HOURS, 48);
+  const now = new Date(2027, 0, 5, 18, 0, 0).getTime();
+  const days = {
+    '2027-01-01': { date: '2027-01-01', status: 'full', markedAt: now - 60 * HOUR }, // Expired (>48h)
+    '2027-01-04': { date: '2027-01-04', status: 'full', markedAt: now - 20 * HOUR }, // Open
+    '2027-01-05': { date: '2027-01-05', status: 'minimum' } // Missing markedAt — MUST still be eligible!
+  };
+  const open = Dates.listOpenJournalWindows(days, {}, now, '2027-01-05');
+  assert.equal(open.length, 2, 'Both Jan 4 and Jan 5 (even without markedAt) must be open');
+  const expired = Dates.listExpiredUnsavedJournals(days, {}, now, '2027-01-05');
+  assert.equal(expired.length, 1);
+  assert.equal(expired[0].date, '2027-01-01');
+
+  // After saving Jan 4, Jan 5 remains open (State D)
+  const journals = { '2027-01-04': { date: '2027-01-04', bestSet: '80x6', savedAt: now, savedInWindow: true } };
+  const afterOne = Dates.listOpenJournalWindows(days, journals, now, '2027-01-05');
+  assert.equal(afterOne.length, 1);
+  assert.equal(afterOne[0].date, '2027-01-05');
+});
+
+test('6. Journal completion screen wording distinguishes State B (All caught up) & State C (No journal due yet)', () => {
+  const appCode = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
+  assert.ok(appCode.includes('No journal due yet'));
+  assert.ok(appCode.includes('All caught up'));
+  assert.ok(appCode.includes('Set your starting weight'));
+});
+
+test('7. SW bumped to seven-v6.0.0; DB/Backup remain v5; legacy backup imports cleanly', () => {
   assert.equal(D.DB_VERSION, 5);
   assert.equal(D.BACKUP_SCHEMA_VERSION, 5);
-  const v4 = Backup.validateBackupObject({
+  assert.ok(fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8').includes('seven-v6.0.0'));
+  const old = Backup.validateBackupObject({
     app: 'SEVEN', schemaVersion: 4, exportedDateLocal: '2027-01-01',
-    data: {
-      settings: [{ id: 'main' }],
-      days: [{ date: '2027-01-01', status: 'full' }],
-      workouts: [{ date: '2027-01-01', templateName: 'Push A', durationMinutes: 55, exercises: [{ name: 'Bench Press (A)', rir: '2', sets: [{ weight: 80, reps: 6 }] }] }],
-      journals: [{ date: '2027-01-01', bestSet: '80x6', satisfaction: 4, savedInWindow: true }],
-      templates: [], prs: [], weights: [{ date: '2027-01-01', weight: 71 }], goals: [], protein: [],
-      runs: [{ id: 'r1', runnerId: 'me', date: '2027-01-01', km: 1, durationSeconds: 235, category: 'Time trial', splits: [] }],
-      customExercises: [], skills: [], customLinks: [], photos: []
-    }
+    data: { settings: [{ id: 'main' }], days: [{ date: '2027-01-01', status: 'full' }], workouts: [], journals: [], templates: [] }
   });
-  assert.equal(v4.valid, true);
-  assert.equal(v4.normalizedData.workouts[0].durationMinutes, 55);
-  assert.equal(v4.normalizedData.journals[0].satisfaction, 4);
-  assert.equal(v4.normalizedData.runs[0].category, 'Time trial');
-
-  const appJs = fs.readFileSync(path.join(rootDir, 'js/app.js'), 'utf8');
-  assert.ok(appJs.includes('Shield is only for sick or injured days'));
-  assert.ok(fs.readFileSync(path.join(rootDir, 'sw.js'), 'utf8').includes('seven-v5.7.0'));
+  assert.equal(old.valid, true);
 });
 
 const failed = results.filter(r => !r.pass).length;

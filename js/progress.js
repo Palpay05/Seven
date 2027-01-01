@@ -649,16 +649,19 @@
 
       if (bestSetVal === null) return;
 
-      // Determine current best to beat (max of starting value and all prior PRs for this core key)
-      let currentBest = Number(starts[def.key]) || def.defaultStart;
+      // Determine current best to beat (null if unset and no prior PRs!)
+      const rawStart = starts[def.key];
+      let currentBest = (rawStart !== null && rawStart !== undefined && rawStart !== '' && Number.isFinite(Number(rawStart)) && Number(rawStart) > 0)
+        ? Number(rawStart)
+        : null;
       (existingPRs || []).forEach(function (p) {
         if (!p || p.date >= workout.date) return;
         if (p.coreKey !== def.key && !def.matchRegex.test(p.exerciseName || '')) return;
         const pVal = def.type === 'reps' ? Number(p.reps) : Number(p.weight);
-        if (Number.isFinite(pVal) && pVal > currentBest) currentBest = pVal;
+        if (Number.isFinite(pVal) && pVal > 0 && (currentBest === null || pVal > currentBest)) currentBest = pVal;
       });
 
-      if (bestSetVal > currentBest) {
+      if (currentBest === null || bestSetVal > currentBest) {
         found.push({
           id: 'pr-core-' + def.key + '-' + workout.date,
           coreKey: def.key,
@@ -684,7 +687,10 @@
   function getCorePRSummary(prStarts, prsList) {
     const starts = Object.assign({}, root.SevenDefaults.DEFAULT_PR_STARTS, prStarts || {});
     return root.SevenDefaults.CORE_PRS.map(function (def) {
-      const startVal = Number(starts[def.key]) || def.defaultStart;
+      const rawStart = starts[def.key];
+      const startVal = (rawStart !== null && rawStart !== undefined && rawStart !== '' && Number.isFinite(Number(rawStart)) && Number(rawStart) > 0)
+        ? Number(rawStart)
+        : null;
       let currentVal = startVal;
       let currentDate = null;
       let currentReps = null;
@@ -702,7 +708,7 @@
         const val = def.type === 'reps' ? Number(p.reps) : Number(p.weight);
         if (!Number.isFinite(val) || val <= 0) return;
         history.push({ date: p.date, value: val, reps: Number(p.reps) || 0, weight: Number(p.weight) || 0 });
-        if (val > currentVal || (val === currentVal && !currentDate)) {
+        if (currentVal === null || val > currentVal || (val === currentVal && !currentDate)) {
           currentVal = val;
           currentDate = p.date;
           currentReps = Number(p.reps) || null;

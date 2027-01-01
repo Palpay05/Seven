@@ -1,8 +1,8 @@
-/* SEVEN - Local date, streak, and 24-hour journal window rules */
+/* SEVEN - Local date, streak, and 48-hour journal window rules */
 (function (root) {
   'use strict';
 
-  const JOURNAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+  const JOURNAL_WINDOW_MS = 48 * 60 * 60 * 1000;
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTH_NAMES = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -119,9 +119,10 @@
 
   /**
    * Returns window state for a single marked day.
+   * Safely falls back to updatedAt or local noon if a legacy full/minimum record lacks markedAt.
    */
   function getJournalWindowState(dayRecord, journalRecord, nowMs) {
-    if (!dayRecord || !dayRecord.markedAt || (dayRecord.status !== 'full' && dayRecord.status !== 'minimum')) {
+    if (!dayRecord || (dayRecord.status !== 'full' && dayRecord.status !== 'minimum')) {
       return {
         applicable: false,
         windowStart: null,
@@ -134,7 +135,22 @@
       };
     }
 
-    const windowStart = Number(dayRecord.markedAt);
+    const windowStart = Number(dayRecord.markedAt) ||
+      Number(dayRecord.updatedAt) ||
+      (dayRecord.date ? parseLocalDateKey(dayRecord.date).getTime() : 0);
+    if (!windowStart) {
+      return {
+        applicable: false,
+        windowStart: null,
+        windowEnd: null,
+        msRemaining: 0,
+        isOpen: false,
+        isExpired: false,
+        saved: hasJournalContent(journalRecord),
+        savedInWindow: Boolean(journalRecord && journalRecord.savedInWindow)
+      };
+    }
+
     const windowEnd = windowStart + JOURNAL_WINDOW_MS;
     const msRemaining = Math.max(0, windowEnd - nowMs);
     const isOpen = nowMs <= windowEnd;
@@ -329,7 +345,29 @@
   }
 
   /**
-   * Checks if backup reminder is due (>= 30 days since last backup or never backed up).
+   * Lists all unsaved full/minimum days whose 48-hour window is currently expired.
+   */
+  function listExpiredUnsavedJournals(daysInput, journalsInput, nowMs, todayKey) {
+    const daysMap = normalizeDaysMap(daysInput);
+    const journalsMap = normalizeJournalsMap(journalsInput);
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
+    const today = todayKey || toLocalDateKey(new Date(now));
+    const results = [];
+    const keys = Object.keys(daysMap).filter(function (k) { return k <= today; }).sort().reverse();
+    for (let i = 0; i < keys.length; i++) {
+      const date = keys[i];
+      const dayRec = daysMap[date];
+      if (!dayRec || (dayRec.status !== 'full' && dayRec.status !== 'minimum')) continue;
+      const win = getJournalWindowState(dayRec, journalsMap[date] || null, now);
+      if (win.applicable && win.isExpired && !win.saved) {
+        results.push({ date: date, dayStatus: dayRec.status, windowEnd: win.windowEnd });
+      }
+    }
+    return results;
+  }
+
+  /**
+   * Checks if backup reminder is due (>= 14 days since last backup or never backed up).
    */
   function isBackupReminderDue(lastBackupDate, todayKey, thresholdDays) {
     const limit = typeof thresholdDays === 'number' ? thresholdDays : 30;
@@ -468,6 +506,7 @@
     computeShowUpStreak: computeShowUpStreak,
     computeJournalStreak: computeJournalStreak,
     listOpenJournalWindows: listOpenJournalWindows,
+    listExpiredUnsavedJournals: listExpiredUnsavedJournals,
     isBackupReminderDue: isBackupReminderDue
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

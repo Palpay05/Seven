@@ -7,13 +7,14 @@
   const BACKUP_SCHEMA_VERSION = 5;
   const APP_VERSION = '5.0.0';
   const BACKUP_REMINDER_DAYS = 14;
-  const JOURNAL_WINDOW_HOURS = 24;
+  const JOURNAL_WINDOW_HOURS = 48;
   const JOURNAL_WINDOW_MS = JOURNAL_WINDOW_HOURS * 60 * 60 * 1000;
   const MAX_PHOTO_BYTES = 150000; // 150 KB decimal hard cap
 
   const RUN_CATEGORIES = ['Easy', 'Interval', 'Time trial', 'Endurance', 'Other'];
   const RUN_PR_DISTANCES = [400, 1000, 3000, 5000];
-  const DEFAULT_RUN_TARGETS = { me: 180, brother: null };
+  const DEFAULT_RUN_TARGETS = { me: null, brother: null };
+  const DEFAULT_RUN_PR_STARTS = { 400: null, 1000: null, 3000: null, 5000: null };
   const DEFAULT_RUN_REFERENCES = {
     me: null,
     brother: null
@@ -61,26 +62,26 @@
   ];
 
   const DEFAULT_MAXES = {
-    bench: 80,
-    squat: 125,
-    deadlift: 150
+    bench: null,
+    squat: null,
+    deadlift: null
   };
 
-  /* Five core PR definitions (editable starting values) */
+  /* Five core PR definitions (initially unset on fresh installs; editable in Settings) */
   const CORE_PRS = [
-    { key: 'bench', name: 'Bench Press', type: 'weight', unit: 'kg', defaultStart: 80, matchRegex: /bench press/i },
-    { key: 'squat', name: 'Squat', type: 'weight', unit: 'kg', defaultStart: 125, matchRegex: /back squat|\bsquat\b/i },
-    { key: 'deadlift', name: 'Deadlift', type: 'weight', unit: 'kg', defaultStart: 150, matchRegex: /^deadlift\b/i },
-    { key: 'pullup', name: 'Pull-Up', type: 'reps', unit: 'reps', defaultStart: 12, matchRegex: /pull-?up/i },
-    { key: 'pushup', name: 'Push-Up', type: 'reps', unit: 'reps', defaultStart: 50, matchRegex: /push-?up/i }
+    { key: 'bench', name: 'Bench Press', type: 'weight', unit: 'kg', defaultStart: null, matchRegex: /bench press/i },
+    { key: 'squat', name: 'Squat', type: 'weight', unit: 'kg', defaultStart: null, matchRegex: /back squat|\bsquat\b/i },
+    { key: 'deadlift', name: 'Deadlift', type: 'weight', unit: 'kg', defaultStart: null, matchRegex: /^deadlift\b/i },
+    { key: 'pullup', name: 'Pull-Up', type: 'reps', unit: 'reps', defaultStart: null, matchRegex: /pull-?up/i },
+    { key: 'pushup', name: 'Push-Up', type: 'reps', unit: 'reps', defaultStart: null, matchRegex: /push-?up/i }
   ];
 
   const DEFAULT_PR_STARTS = {
-    bench: 80,
-    squat: 125,
-    deadlift: 150,
-    pullup: 12,
-    pushup: 50
+    bench: null,
+    squat: null,
+    deadlift: null,
+    pullup: null,
+    pushup: null
   };
 
   const DEFAULT_TENDON_BLOCK = {
@@ -455,18 +456,21 @@
 
   const DEFAULT_SETTINGS = {
     id: 'main',
+    userName: '',
+    primaryRunnerId: 'me',
     sundayStretchUrl: '',
     proteinTarget: DEFAULT_PROTEIN_TARGET,
     runners: [{ id: 'me', name: 'Me' }, { id: 'brother', name: 'Brother' }],
     lastBackupDate: null,
-    maxes: { bench: 80, squat: 125, deadlift: 150 },
-    prStarts: { bench: 80, squat: 125, deadlift: 150, pullup: 12, pushup: 50 },
+    maxes: { bench: null, squat: null, deadlift: null },
+    prStarts: { bench: null, squat: null, deadlift: null, pullup: null, pushup: null },
     photoVisibility: 35,
     cardOpacity: 65,
     overlayDarkness: 65,
     showWallpaper: true,
     lowPerfMode: false,
-    runTargets: { me: 180, brother: null },
+    runTargets: { me: null, brother: null },
+    runPrStarts: { 400: null, 1000: null, 3000: null, 5000: null },
     runReferences: {
       me: null,
       brother: null
@@ -498,6 +502,7 @@
     RUN_CATEGORIES: RUN_CATEGORIES,
     RUN_PR_DISTANCES: RUN_PR_DISTANCES,
     DEFAULT_RUN_TARGETS: DEFAULT_RUN_TARGETS,
+    DEFAULT_RUN_PR_STARTS: DEFAULT_RUN_PR_STARTS,
     DEFAULT_RUN_REFERENCES: DEFAULT_RUN_REFERENCES,
     ACHIEVEMENTS: ACHIEVEMENTS,
     DEFAULT_PROTEIN_TARGET: DEFAULT_PROTEIN_TARGET,

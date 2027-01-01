@@ -13,7 +13,7 @@ Built as an installable, offline-first Progressive Web App (PWA) for Android usi
 | Total app size | **319.2 KB** across **17 files** (under 11% of the 3 MB budget, excluding user photos) |
 | Database | IndexedDB `seven_db` (schema version **5**, **17 object stores**) |
 | Backup format | `seven-backup-YYYY-MM-DD.json` (schema version **5**, imports `v1–v5`) |
-| Service worker | `sw.js` (cache version **`seven-v5.0.0`**) |
+| Service worker | `sw.js` (cache version **`seven-v6.0.0`**) |
 | Hosting | GitHub Pages (HTTPS, relative `./` paths so it works under `/repo-name/`) |
 | Target screen | Mobile-first Android (**360–430 px** wide, large 44–48 px touch targets, 5 bottom tabs) |
 | Theme | Matte black `#0B0B0D`, cards `#16161A` / `#1E1E24`, borders `#26262E`, text `#F2F2F2`, muted `#A1A1AA`, gold `#FFD100` (muted `#B49B35`), Shield slate `#8493A3`, Recovery `#777980`, Missed neutral `#696970` with `×` (**no bright red or blue**) |

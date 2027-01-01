@@ -191,14 +191,19 @@
       if (!Array.isArray(merged.runners) || merged.runners.length < 2) {
         merged.runners = root.SevenDefaults.clone(root.SevenDefaults.DEFAULT_RUNNERS);
       }
-      if (!merged.prStarts) {
+      if (typeof merged.userName !== 'string') merged.userName = '';
+      if (!merged.primaryRunnerId) merged.primaryRunnerId = 'me';
+      if (!merged.prStarts || typeof merged.prStarts !== 'object') {
         merged.prStarts = {
-          bench: (merged.maxes && Number(merged.maxes.bench)) || 80,
-          squat: (merged.maxes && Number(merged.maxes.squat)) || 125,
-          deadlift: (merged.maxes && Number(merged.maxes.deadlift)) || 150,
-          pullup: 12,
-          pushup: 50
+          bench: (merged.maxes && Number(merged.maxes.bench) > 0) ? Number(merged.maxes.bench) : null,
+          squat: (merged.maxes && Number(merged.maxes.squat) > 0) ? Number(merged.maxes.squat) : null,
+          deadlift: (merged.maxes && Number(merged.maxes.deadlift) > 0) ? Number(merged.maxes.deadlift) : null,
+          pullup: null,
+          pushup: null
         };
+      }
+      if (!merged.runPrStarts || typeof merged.runPrStarts !== 'object') {
+        merged.runPrStarts = root.SevenDefaults.clone(root.SevenDefaults.DEFAULT_RUN_PR_STARTS);
       }
       const pv = Number(merged.photoVisibility);
       merged.photoVisibility = Number.isFinite(pv) ? Math.max(10, Math.min(70, Math.round(pv))) : 35;

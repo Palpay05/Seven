@@ -1723,45 +1723,67 @@
     const names = Object.keys(namesMap).sort();
     if (!state.prSelectedExercise || !namesMap[state.prSelectedExercise]) state.prSelectedExercise = 'Bench Press';
 
-    let html = '<section class="card card-accent">' +
-      '<div class="card-title"><span>Core PRs</span><button type="button" class="btn btn-sm btn-primary" id="addManualPRBtn">+ Add PR</button></div>' +
+    let html = '<section class="card">' +
+      '<div class="card-title"><span>Personal records</span><button type="button" class="btn btn-sm btn-primary" id="addManualPRBtn">+ Add PR</button></div>' +
       '<p class="card-subtitle">Pull-Up and Push-Up count max reps in one unbroken set only.</p>' +
       coreSummary.map(function (c) {
-        return '<div class="pr-item" style="cursor:pointer;" data-select-pr-name="' + UI.esc(c.name) + '">' +
-          '<div class="row-between"><strong>' + UI.esc(c.name) + '</strong><span style="color:var(--accent);font-weight:800;">' + c.currentValue + ' ' + c.unit + '</span></div>' +
-          '<div class="muted" style="font-size:12px;">Ref: ' + c.startValue + ' ' + c.unit + (c.currentDate ? ' · Logged ' + Dates.formatShortDate(c.currentDate) : '') + '</div></div>';
+        const valTxt = c.currentValue != null ? (c.currentValue + ' ' + c.unit) : 'Not set';
+        const subTxt = c.currentDate
+          ? ('Logged ' + Dates.formatShortDate(c.currentDate) + (c.startValue != null ? ' · Start: ' + c.startValue + ' ' + c.unit : ''))
+          : (c.startValue != null ? ('Self-reported start: ' + c.startValue + ' ' + c.unit) : 'Tap Settings to set');
+        return '<div class="list-row" style="cursor:pointer;" data-select-pr-name="' + UI.esc(c.name) + '">' +
+          '<div><strong>' + UI.esc(c.name) + '</strong><div class="muted" style="font-size:12px;">' + UI.esc(subTxt) + '</div></div>' +
+          '<span style="color:' + (c.currentValue != null ? 'var(--accent)' : 'var(--muted)') + ';font-weight:700;">' + valTxt + '</span></div>';
       }).join('') + '</section>';
 
     const selectedCore = coreSummary.find(function (c) { return c.name === state.prSelectedExercise; });
-    let pts = [], compare = { twoMonthsAgo: null, oneMonthAgo: null, now: null }, unitLbl = 'kg';
+    const validRanges = [7, 30, 90, 180, 365];
+    if (validRanges.indexOf(state.prRangeDays) === -1) state.prRangeDays = 30;
+    const cutoff = Dates.addDays(state.todayKey, -state.prRangeDays);
+
+    let pts = [], unitLbl = 'kg', prevLabel = 'Start of range', prevVal = null, nowVal = null;
     if (selectedCore) {
       unitLbl = selectedCore.unit;
-      const cutoff = Dates.addDays(state.todayKey, -state.prRangeDays);
+      // Only REAL logged history points — never fabricate a progress line from starting reference!
       const ser = selectedCore.history.filter(function (h) { return h.date >= cutoff && h.date <= state.todayKey; });
-      pts = ser.length > 0 ? ser.map(function (h) { return { y1: h.value, label: h.date.slice(5) }; }) : [{ y1: selectedCore.startValue, label: 'Ref' }];
-      const bestAt = function (lim) { let b = selectedCore.startValue; selectedCore.history.forEach(function (h) { if (h.date <= lim && h.value > b) b = h.value; }); return { value: b }; };
-      compare = { twoMonthsAgo: bestAt(Dates.addDays(state.todayKey, -60)), oneMonthAgo: bestAt(Dates.addDays(state.todayKey, -30)), now: { value: selectedCore.currentValue } };
+      pts = ser.map(function (h) { return { y1: h.value, label: h.date.slice(5) }; });
+      selectedCore.history.forEach(function (h) {
+        if (h.date <= cutoff && (prevVal === null || h.value > prevVal)) prevVal = h.value;
+      });
+      nowVal = selectedCore.currentDate ? selectedCore.currentValue : null;
     } else {
       const res = Prog.getExerciseProgressSeries(state.prSelectedExercise, state.workouts, state.prs, state.prRangeDays, state.todayKey);
       pts = res.series.map(function (p) { return { y1: p.weight, label: p.date.slice(5) }; });
-      compare = { twoMonthsAgo: res.compare.twoMonthsAgo ? { value: res.compare.twoMonthsAgo.weight } : null, oneMonthAgo: res.compare.oneMonthAgo ? { value: res.compare.oneMonthAgo.weight } : null, now: res.compare.now ? { value: res.compare.now.weight } : null };
+      const histAll = Prog.getExerciseProgressSeries(state.prSelectedExercise, state.workouts, state.prs, 3650, state.todayKey).series;
+      histAll.forEach(function (h) {
+        if (h.date <= cutoff && (prevVal === null || h.weight > prevVal)) prevVal = h.weight;
+      });
+      nowVal = res.compare.now ? res.compare.now.weight : null;
     }
-    const fmt = function (b) { return b ? (b.value + ' ' + unitLbl) : '—'; };
+    prevLabel = state.prRangeDays === 7 ? '1W ago' : state.prRangeDays === 30 ? '1M ago' : state.prRangeDays === 90 ? '3M ago' : state.prRangeDays === 180 ? '6M ago' : '1Y ago';
+    const fmt = function (v) { return v != null ? (v + ' ' + unitLbl) : '—'; };
 
     html += '<section class="card"><div class="card-title"><span>PR graph</span><span class="chip chip-full">' + state.prs.length + ' logged</span></div>' +
       '<div class="field"><label for="prExerciseSelect">Exercise</label><select id="prExerciseSelect">' + names.map(function (n) { return '<option value="' + UI.esc(n) + '" ' + (state.prSelectedExercise === n ? 'selected' : '') + '>' + UI.esc(n) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="range-row">' + [{ d: 30, l: '1M' }, { d: 60, l: '2M' }, { d: 90, l: '3M' }, { d: 180, l: '6M' }, { d: 365, l: '1Y' }].map(function (r) { return '<button type="button" class="range-btn ' + (state.prRangeDays === r.d ? 'active' : '') + '" data-pr-range="' + r.d + '">' + r.l + '</button>'; }).join('') + '</div>' +
-      buildLineChartSvg(pts, { decimals: 0, emptyText: 'No logs in range.' }) +
-      '<div class="compare-3 mt-12"><div class="compare-box"><div class="lbl">2 months ago</div><div class="val">' + fmt(compare.twoMonthsAgo) + '</div></div><div class="compare-box"><div class="lbl">1 month ago</div><div class="val">' + fmt(compare.oneMonthAgo) + '</div></div><div class="compare-box is-now"><div class="lbl">Now</div><div class="val">' + fmt(compare.now) + '</div></div></div></section>';
+      '<div class="range-row">' + [{ d: 7, l: '1W' }, { d: 30, l: '1M' }, { d: 90, l: '3M' }, { d: 180, l: '6M' }, { d: 365, l: '1Y' }].map(function (r) { return '<button type="button" class="range-btn ' + (state.prRangeDays === r.d ? 'active' : '') + '" data-pr-range="' + r.d + '">' + r.l + '</button>'; }).join('') + '</div>' +
+      buildLineChartSvg(pts, { decimals: 0, emptyText: 'No logged records in this range yet.' }) +
+      '<div class="grid-2 mt-12"><div class="compare-box"><div class="lbl">' + prevLabel + '</div><div class="val">' + fmt(prevVal) + '</div></div><div class="compare-box is-now"><div class="lbl">Current best</div><div class="val">' + fmt(nowVal) + '</div></div></div></section>';
 
     return html;
   }
 
   function renderProgressWeight() {
     const sum = Prog.getWeightSummary(state.weights);
+    if (sum.series.length === 0) {
+      return '<section class="card" style="text-align:center;padding:28px 18px;">' +
+        '<div class="card-title" style="justify-content:center;">Set your starting weight</div>' +
+        '<p class="muted" style="margin:0 0 14px;">Log your actual body weight to track your 7-day average.</p>' +
+        '<button type="button" class="btn btn-primary" id="openWeightSettingsBtn">Update body weight</button>' +
+      '</section>';
+    }
     const pts = sum.series.map(function (p) { return { y1: p.weight, y2: p.avg7, label: p.date.slice(5) }; });
     return '<section class="card"><div class="card-title"><span>Weight history</span></div>' +
-      '<p class="card-subtitle">Enter daily body weight at the top of the Workout log.</p>' +
+      '<p class="card-subtitle">Enter daily body weight in Workout or Settings.</p>' +
       '<div class="compare-3">' +
         '<div class="compare-box"><div class="lbl">Lowest</div><div class="val">' + (sum.lowest != null ? sum.lowest.toFixed(1) + ' kg' : '—') + '</div></div>' +
         '<div class="compare-box is-now"><div class="lbl">Current</div><div class="val">' + (sum.current ? sum.current.weight.toFixed(1) + ' kg' : '—') + '</div></div>' +
@@ -1770,7 +1792,7 @@
       '<section class="card"><div class="card-title"><span>7-day average graph</span>' + (sum.current ? '<span style="color:var(--accent);font-weight:700;">' + sum.current.avg7.toFixed(1) + ' kg</span>' : '') + '</div>' +
       buildLineChartSvg(pts, { decimals: 1, emptyText: 'No body weight entries yet.' }) +
       '<div class="hm-legend" style="margin-top:6px;"><span><i class="hm-swatch hm-full"></i>7-day avg</span><span><i class="hm-swatch hm-minimum"></i>Weigh-in</span></div></section>' +
-      (sum.series.length > 0 ? '<section class="card"><div class="card-title"><span>Entries</span></div>' + sum.series.slice().reverse().slice(0, 20).map(function (w) { return '<div class="row-between mb-8" style="font-size:14px;"><span>' + Dates.formatShortDate(w.date) + '</span><span><strong>' + w.weight.toFixed(1) + ' kg</strong> <span class="muted">(avg ' + w.avg7.toFixed(1) + ')</span></span></div>'; }).join('') + '</section>' : '');
+      '<section class="card"><div class="card-title"><span>Entries</span></div>' + sum.series.slice().reverse().slice(0, 20).map(function (w) { return '<div class="list-row"><span>' + Dates.formatShortDate(w.date) + '</span><span><strong>' + w.weight.toFixed(1) + ' kg</strong> <span class="muted">(avg ' + w.avg7.toFixed(1) + ')</span></span></div>'; }).join('') + '</section>';
   }
 
   function renderProgressGoals() {
@@ -1822,6 +1844,8 @@
     const prevW = main.querySelector('#prevWeekBtn'); if (prevW) prevW.onclick = function () { state.selectedWeekAnchor = Dates.addDays(state.selectedWeekAnchor, -7); renderProgress(main); };
     const nextW = main.querySelector('#nextWeekBtn'); if (nextW) nextW.onclick = function () { state.selectedWeekAnchor = Dates.addDays(state.selectedWeekAnchor, 7); renderProgress(main); };
     const covBtn = main.querySelector('#toggleCovBtn'); if (covBtn) covBtn.onclick = function () { state.expandedCoverage = !state.expandedCoverage; renderProgress(main); };
+    const owBtn = main.querySelector('#openWeightSettingsBtn');
+    if (owBtn) owBtn.onclick = function () { state.tab = 'settings'; render(); };
     const prSel = main.querySelector('#prExerciseSelect'); if (prSel) prSel.onchange = function () { state.prSelectedExercise = prSel.value; renderProgress(main); };
     main.querySelectorAll('[data-select-pr-name]').forEach(function (el) { el.onclick = function () { state.prSelectedExercise = el.getAttribute('data-select-pr-name'); renderProgress(main); }; });
     main.querySelectorAll('[data-pr-range]').forEach(function (btn) { btn.onclick = function () { state.prRangeDays = Number(btn.getAttribute('data-pr-range')); renderProgress(main); }; });
@@ -1899,17 +1923,16 @@
     );
   }
 
-  /* ==================== RUNNING (GUIDE V3: PACE, SPEED, EXACT PRs, SPLITS, COMPARE) ==================== */
+  /* ==================== RUNNING (SINGLE-USER — NO ME/BROTHER SELECTOR) ==================== */
 
   function renderRunning(main) {
-    const runners = state.settings.runners || D.DEFAULT_RUNNERS;
-    const rnId = state.runRunnerId || runners[0].id;
+    const rnId = (state.settings && state.settings.primaryRunnerId) || 'me';
     const metrics = Run.computeRunnerMetrics(state.runs, rnId, state.todayKey);
-    const otherRn = runners.find(function (r) { return r.id !== rnId; }) || runners[0];
     const targetSec = state.settings.runTargets && Number(state.settings.runTargets[rnId]) > 0 ? Number(state.settings.runTargets[rnId]) : null;
-    const refObj = state.settings.runReferences && state.settings.runReferences[rnId] ? state.settings.runReferences[rnId] : null;
+    const runStarts = (state.settings && state.settings.runPrStarts) || {};
     const verified1k = metrics.records[1000];
-    const displayBestSec = verified1k ? verified1k.durationSeconds : (refObj ? refObj.durationSeconds : null);
+    const start1k = Number(runStarts[1000]) > 0 ? Number(runStarts[1000]) : null;
+    const displayBestSec = verified1k ? verified1k.durationSeconds : start1k;
     const secsRemaining = (targetSec && displayBestSec != null) ? Math.max(0, displayBestSec - targetSec) : null;
     const pct1k = (targetSec && displayBestSec != null && displayBestSec > 0) ? Math.min(100, Math.round((targetSec / displayBestSec) * 100)) : 0;
 
@@ -1918,32 +1941,15 @@
     const myRuns = state.runs.map(Run.normalizeRun).filter(function (r) { return r && r.runnerId === rnId; });
 
     let html = '<section class="card">' +
-      '<div class="card-title"><span>Running</span><div class="row"><button type="button" class="btn btn-sm btn-ghost hidden" id="toggleCompareRunBtn" style="min-height:36px;">' + (state.runCompare ? 'Hide compare' : 'Compare') + '</button><button type="button" class="btn btn-sm btn-ghost" id="editRunnersBtn" style="min-height:36px;">Names</button></div></div>' +
-      '<div class="seg-tabs seg-tabs-2">' +
-        runners.map(function (rn) { return '<button type="button" class="seg-tab ' + (rnId === rn.id ? 'active' : '') + '" data-pick-runner="' + UI.esc(rn.id) + '">' + UI.esc(rn.name) + '</button>'; }).join('') +
-      '</div></section>';
-
-    // 1 km Goal Card
-    html += '<section class="card card-accent">' +
-      '<div class="card-title"><span>1 km goal · ' + UI.esc(getRunnerName(rnId)) + '</span><button type="button" class="btn btn-sm btn-ghost" id="editRunTargetBtn" style="min-height:34px;">Target: ' + (targetSec ? Run.formatTimeSec(targetSec) : 'Set') + '</button></div>' +
+      '<div class="card-title"><span>Running</span><button type="button" class="btn btn-sm btn-ghost" id="editRunGoalsShortcut" style="min-height:36px;">Edit goals</button></div>' +
       '<div class="compare-3">' +
-        '<div class="compare-box"><div class="lbl">' + (verified1k ? 'Verified best' : 'Reference*') + '</div><div class="val">' + (displayBestSec ? Run.formatTimeSec(displayBestSec) : '—') + '</div></div>' +
-        '<div class="compare-box is-now"><div class="lbl">Target</div><div class="val">' + (targetSec ? Run.formatTimeSec(targetSec) : '—') + '</div></div>' +
+        '<div class="compare-box"><div class="lbl">' + (verified1k ? '1 km PR' : (start1k ? 'Start 1 km' : '1 km PR')) + '</div><div class="val">' + (displayBestSec ? Run.formatTimeSec(displayBestSec) : 'Not set') + '</div></div>' +
+        '<div class="compare-box is-now"><div class="lbl">1 km target</div><div class="val">' + (targetSec ? Run.formatTimeSec(targetSec) : 'Not set') + '</div></div>' +
         '<div class="compare-box"><div class="lbl">Remaining</div><div class="val">' + (secsRemaining != null ? secsRemaining + 's' : '—') + '</div></div>' +
       '</div>' +
       (targetSec && displayBestSec ? '<div class="progress-track mt-8"><div class="progress-fill" style="width:' + pct1k + '%;"></div></div>' : '') +
-      (!verified1k && refObj ? '<p class="muted mt-8" style="font-size:11px;margin-bottom:0;">*' + UI.esc(refObj.label || 'Reference only') + ' — not a recorded run.</p>' : '') +
+      (!displayBestSec && !targetSec ? '<button type="button" class="btn mt-8" id="setupRunGoalsBtn">Set running PRs &amp; 1 km goal</button>' : '') +
     '</section>';
-
-    if (state.runCompare) {
-      const m1 = Run.computeRunnerMetrics(state.runs, runners[0].id, state.todayKey);
-      const m2 = Run.computeRunnerMetrics(state.runs, runners[1].id, state.todayKey);
-      html += '<section class="card"><div class="card-title"><span>Compare (separate totals)</span></div>' +
-        '<div class="grid-2">' +
-          '<div class="runner-card"><strong style="color:var(--accent);">' + UI.esc(runners[0].name) + '</strong><div class="mt-8 muted">Week: ' + m1.weekKm + ' km</div><div class="muted">Month: ' + m1.monthKm + ' km</div><div class="muted">Year: ' + m1.yearKm + ' km</div><div class="muted">Avg pace: ' + m1.avgPaceLabel + '</div></div>' +
-          '<div class="runner-card"><strong style="color:var(--accent);">' + UI.esc(runners[1].name) + '</strong><div class="mt-8 muted">Week: ' + m2.weekKm + ' km</div><div class="muted">Month: ' + m2.monthKm + ' km</div><div class="muted">Year: ' + m2.yearKm + ' km</div><div class="muted">Avg pace: ' + m2.avgPaceLabel + '</div></div>' +
-        '</div></section>';
-    }
 
     // Metrics summary
     html += '<section class="card">' +
@@ -1957,15 +1963,13 @@
       '<button type="button" class="btn btn-primary mt-12" id="toggleLogRunBtn">' + (state.showLogRunForm || editingRun ? 'Hide run form' : '+ Log run') + '</button>' +
     '</section>';
 
-    // Log / edit form
+    // Log / edit form (single user — no runner dropdown)
     if (state.showLogRunForm || editingRun) {
       const initMin = editingRun && editingRun.durationSeconds != null ? Math.floor(editingRun.durationSeconds / 60) : '';
       const initSec = editingRun && editingRun.durationSeconds != null ? editingRun.durationSeconds % 60 : '';
       html += '<section class="card"><div class="card-title"><span>' + (editingRun ? 'Edit run' : 'Log run') + '</span></div>' +
-        '<div class="grid-2 mb-8">' +
-          '<div class="field" style="margin:0;"><label>Runner</label><select id="runRunnerSel">' + runners.map(function (rn) { return '<option value="' + UI.esc(rn.id) + '" ' + ((editingRun ? editingRun.runnerId : rnId) === rn.id ? 'selected' : '') + '>' + UI.esc(rn.name) + '</option>'; }).join('') + '</select></div>' +
-          '<div class="field" style="margin:0;"><label>Date</label><input type="text" id="runDateInput" value="' + UI.esc(editingRun ? editingRun.date : state.todayKey) + '"></div>' +
-        '</div>' +
+        '<input type="hidden" id="runRunnerSel" value="' + UI.esc(editingRun ? editingRun.runnerId : rnId) + '">' +
+        '<div class="field"><label>Date</label><input type="text" id="runDateInput" value="' + UI.esc(editingRun ? editingRun.date : state.todayKey) + '"></div>' +
         '<div class="grid-2 mb-8" style="gap:6px;">' +
           '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;grid-column:1/-1;">' +
             [{ k: 0.4, l: '400m' }, { k: 1, l: '1km' }, { k: 3, l: '3km' }, { k: 5, l: '5km' }].map(function (p) { return '<button type="button" class="range-btn" data-run-preset="' + p.k + '">' + p.l + '</button>'; }).join('') +
@@ -1987,13 +1991,15 @@
         '</div></section>';
     }
 
-    // Verified distance records
-    html += '<section class="card"><div class="card-title"><span>Verified records</span></div>' +
+    // Personal records (400m, 1km, 3km, 5km — verified run OR self-reported start)
+    html += '<section class="card"><div class="card-title"><span>Personal records</span></div>' +
       '<div class="stat-mini-grid">' +
         Run.PR_DISTANCES.map(function (d) {
           const rec = metrics.records[d];
+          const startS = Number(runStarts[d]) > 0 ? Number(runStarts[d]) : null;
+          const valLabel = rec ? rec.timeLabel : (startS ? Run.formatTimeSec(startS) : '—');
           const lbl = d >= 1000 ? (d / 1000) + 'km' : d + 'm';
-          return '<div class="stat-mini"><strong style="font-size:14px;">' + (rec ? rec.timeLabel : '—') + '</strong><span>' + lbl + '</span></div>';
+          return '<div class="stat-mini"><strong style="font-size:14px;">' + valLabel + '</strong><span>' + lbl + '</span></div>';
         }).join('') +
       '</div></section>';
 
@@ -2003,48 +2009,23 @@
       buildLineChartSvg(distPts, { decimals: 1, minZero: true, emptyText: 'Log runs to see distance trends.' }) + '</section>';
 
     // History
-    html += '<section class="card"><div class="card-title"><span>History · ' + UI.esc(getRunnerName(rnId)) + '</span></div>';
+    html += '<section class="card"><div class="card-title"><span>History</span></div>';
     if (myRuns.length === 0) html += '<p class="muted" style="margin:0;">No runs logged yet.</p>';
     else myRuns.forEach(function (r) {
       const ps = Run.computePaceAndSpeed(r.km, r.durationSeconds);
-      html += '<div class="open-journal-item"><div><strong style="font-size:14px;">' + r.km + ' km' + (r.durationSeconds ? ' · ' + Run.formatTimeSec(r.durationSeconds) : ' · untimed') + '</strong>' +
-        '<div class="muted" style="font-size:12px;">' + Dates.formatShortDate(r.date) + ' · ' + UI.esc(r.category) + (r.durationSeconds ? ' · ' + ps.paceLabel : '') + '</div></div>' +
+      html += '<div class="list-row"><div><strong style="font-size:14px;">' + r.km + ' km' + (r.durationSeconds ? ' · ' + Run.formatTimeSec(r.durationSeconds) : ' · untimed') + '</strong>' +
+        '<div class="muted" style="font-size:12px;">' + Dates.formatShortDate(r.date) + (r.durationSeconds ? ' · ' + ps.paceLabel : '') + '</div></div>' +
         '<div class="row"><button type="button" class="icon-btn" style="width:32px;height:32px;font-size:13px;" data-edit-run="' + r.id + '">✎</button><button type="button" class="icon-btn" style="width:32px;height:32px;font-size:14px;" data-del-run="' + r.id + '">×</button></div></div>';
     });
     html += '</section>';
 
     main.innerHTML = html;
 
-    main.querySelectorAll('[data-pick-runner]').forEach(function (btn) { btn.onclick = function () { state.runRunnerId = btn.getAttribute('data-pick-runner'); state.editingRunId = null; renderRunning(main); }; });
-    main.querySelector('#toggleCompareRunBtn').onclick = function () { state.runCompare = !state.runCompare; renderRunning(main); };
+    const editGoalsBtn = main.querySelector('#editRunGoalsShortcut');
+    if (editGoalsBtn) editGoalsBtn.onclick = function () { state.tab = 'settings'; render(); };
+    const setupGoalsBtn = main.querySelector('#setupRunGoalsBtn');
+    if (setupGoalsBtn) setupGoalsBtn.onclick = function () { state.tab = 'settings'; render(); };
     main.querySelector('#toggleLogRunBtn').onclick = function () { state.showLogRunForm = !state.showLogRunForm; state.editingRunId = null; renderRunning(main); };
-    main.querySelector('#editRunnersBtn').onclick = function () {
-      UI.openModal('<h2 class="card-title">Edit runner names</h2><div class="field"><label>Runner 1</label><input type="text" id="rn1" value="' + UI.esc(runners[0].name) + '"></div><div class="field"><label>Runner 2</label><input type="text" id="rn2" value="' + UI.esc(runners[1].name) + '"></div><div class="grid-2 mt-12"><button type="button" class="btn btn-ghost" id="rnCancel">Cancel</button><button type="button" class="btn btn-primary" id="rnSave">Save</button></div>', function (sheet) {
-        sheet.querySelector('#rnCancel').onclick = UI.closeModal;
-        sheet.querySelector('#rnSave').onclick = async function () {
-          state.settings.runners = [{ id: runners[0].id, name: sheet.querySelector('#rn1').value.trim() || 'Me' }, { id: runners[1].id, name: sheet.querySelector('#rn2').value.trim() || 'Brother' }];
-          await db.saveSettings(state.settings);
-          UI.closeModal();
-          renderRunning(main);
-        };
-      });
-    };
-    main.querySelector('#editRunTargetBtn').onclick = function () {
-      const curM = targetSec ? Math.floor(targetSec / 60) : 3;
-      const curS = targetSec ? targetSec % 60 : 0;
-      UI.openModal('<h2 class="card-title">1 km target · ' + UI.esc(getRunnerName(rnId)) + '</h2><div class="grid-2"><div class="field"><label>Minutes</label><input type="number" id="rtMin" min="0" value="' + curM + '"></div><div class="field"><label>Seconds (0–59)</label><input type="number" id="rtSec" min="0" max="59" value="' + curS + '"></div></div><div class="grid-2 mt-12"><button type="button" class="btn btn-ghost" id="rtCancel">Cancel</button><button type="button" class="btn btn-primary" id="rtSave">Save</button></div>', function (sheet) {
-        sheet.querySelector('#rtCancel').onclick = UI.closeModal;
-        sheet.querySelector('#rtSave').onclick = async function () {
-          const m = Number(sheet.querySelector('#rtMin').value) || 0;
-          const s = Number(sheet.querySelector('#rtSec').value) || 0;
-          if (!state.settings.runTargets) state.settings.runTargets = {};
-          state.settings.runTargets[rnId] = (m * 60 + s) > 0 ? (m * 60 + s) : null;
-          await db.saveSettings(state.settings);
-          UI.closeModal();
-          renderRunning(main);
-        };
-      });
-    };
 
     const kmIn = main.querySelector('#runKmInput');
     const minIn = main.querySelector('#runMinInput');
@@ -2218,17 +2199,23 @@
     });
   }
 
+  /* ==================== JOURNAL (ALL 5 STATES A-E, 48h WINDOW) ==================== */
+
   function renderJournal(main) {
     const opts = getScheduleOpts();
     const nowMs = Date.now();
     const jInfo = Dates.computeJournalStreak(state.days, state.journals, nowMs, state.todayKey, opts);
-    const unsavedOpen = jInfo.openWindows; // Only unsaved open 24h windows!
-    const savedCount = Object.keys(state.journals || {}).filter(function (d) { return Dates.hasJournalContent(state.journals[d]); }).length;
+    const unsavedOpen = jInfo.openWindows; // State A / State D: eligible unsaved 48h windows
+    const expiredUnsaved = Dates.listExpiredUnsavedJournals(state.days, state.journals, nowMs, state.todayKey); // State E
+    const savedDates = Object.keys(state.journals || {}).filter(function (d) { return Dates.hasJournalContent(state.journals[d]); });
+    const savedCount = savedDates.length;
+    const todaySaved = Boolean(state.journals[state.todayKey] && Dates.hasJournalContent(state.journals[state.todayKey]));
+    const todayMarkedEligible = Boolean(state.days[state.todayKey] && (state.days[state.todayKey].status === 'full' || state.days[state.todayKey].status === 'minimum'));
 
     if (!state.editingSavedJournal) {
       if (unsavedOpen.length > 0 && (!state.selectedJournalDate || !unsavedOpen.some(function (w) { return w.date === state.selectedJournalDate; }))) {
         state.selectedJournalDate = unsavedOpen[0].date;
-      } else if (unsavedOpen.length === 0) {
+      } else if (unsavedOpen.length === 0 && !state.selectedLateDate) {
         state.selectedJournalDate = null;
       }
     }
@@ -2243,32 +2230,60 @@
       '</div>' +
     '</section>';
 
+    // State D: multiple pending eligible 48h windows
     if (unsavedOpen.length > 1) {
-      html += '<section class="card"><div class="card-title"><span>Open now</span><span class="chip chip-open">' + unsavedOpen.length + '</span></div>' +
+      html += '<section class="card"><div class="card-title"><span>Pending journals</span><span class="chip chip-open">' + unsavedOpen.length + '</span></div>' +
         unsavedOpen.map(function (w) {
           return '<div class="list-row"><div><strong>' + Dates.formatShortDate(w.date) + '</strong><div class="countdown-text" data-window-end="' + w.windowEnd + '">' + Dates.formatCountdown(w.msRemaining) + '</div></div><button type="button" class="btn btn-sm" data-pick-journal="' + w.date + '">Write</button></div>';
         }).join('') + '</section>';
     }
 
-    if (!state.selectedJournalDate) {
-      html += '<section class="card" style="text-align:center;padding:28px 18px;">' +
-        '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">All caught up</div>' +
-        '<p class="muted" style="margin:0;">Come back tomorrow to journal.</p>' +
-      '</section>';
+    const activeDate = state.editingSavedJournal ? state.selectedJournalDate : (state.selectedLateDate || state.selectedJournalDate);
+
+    if (!activeDate) {
+      if (todaySaved) {
+        // State B: genuinely completed & no other pending journals
+        html += '<section class="card" style="text-align:center;padding:28px 18px;">' +
+          '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">All caught up</div>' +
+          '<p class="muted" style="margin:0;">Come back tomorrow to journal.</p>' +
+        '</section>';
+      } else if (!todayMarkedEligible && expiredUnsaved.length === 0) {
+        // State C: no workout / eligible journal today
+        html += '<section class="card" style="text-align:center;padding:28px 18px;">' +
+          '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">No journal due yet</div>' +
+          '<p class="muted" style="margin:0 0 14px;">Complete and log a workout to open today\'s journal.</p>' +
+          '<button type="button" class="btn btn-primary" id="journalGoWorkoutBtn">Go to Workout</button>' +
+        '</section>';
+      } else if (expiredUnsaved.length > 0) {
+        // State E: expired window(s) — allow late notes without restoring streak
+        html += '<section class="card"><div class="card-title"><span>Window expired</span></div>' +
+          '<p class="card-subtitle">You can still add late notes, but they won\'t restore the journal streak.</p>' +
+          expiredUnsaved.slice(0, 5).map(function (ex) {
+            return '<div class="list-row"><strong>' + Dates.formatShortDate(ex.date) + '</strong><button type="button" class="btn btn-sm" data-write-late="' + ex.date + '">Add note</button></div>';
+          }).join('') + '</section>';
+      }
+
       main.innerHTML = html;
       main.querySelector('#viewSavedJournalsBtn').onclick = function () { openSavedJournalsModal(main); };
+      const gw = main.querySelector('#journalGoWorkoutBtn');
+      if (gw) gw.onclick = async function () { await prepareWorkoutDraft(); state.tab = 'workout'; render(); };
+      main.querySelectorAll('[data-write-late]').forEach(function (btn) {
+        btn.onclick = function () { state.selectedLateDate = btn.getAttribute('data-write-late'); renderJournal(main); };
+      });
       return;
     }
 
-    const dayRec = state.days[state.selectedJournalDate];
-    const existing = state.journals[state.selectedJournalDate] || { bestSet: '', wentRight: '', wentWrong: '', satisfaction: null };
+    const dayRec = state.days[activeDate];
+    const existing = state.journals[activeDate] || { bestSet: '', wentRight: '', wentWrong: '', satisfaction: null };
     const win = Dates.getJournalWindowState(dayRec, existing, nowMs);
     let chosenSat = existing.satisfaction || null;
 
+    // State A (or E when writing a late note)
     html += '<section class="card">' +
-      '<div class="card-title"><span>' + Dates.formatShortDate(state.selectedJournalDate) + '</span>' +
-        (win.isOpen ? '<span class="countdown-text" data-window-end="' + win.windowEnd + '">' + Dates.formatCountdown(win.msRemaining) + '</span>' : '<span class="chip chip-missed">Closed</span>') +
+      '<div class="card-title"><span>' + Dates.formatShortDate(activeDate) + '</span>' +
+        (win.isOpen ? '<span class="countdown-text" data-window-end="' + win.windowEnd + '">' + Dates.formatCountdown(win.msRemaining) + '</span>' : '<span class="chip chip-missed">Expired</span>') +
       '</div>' +
+      (!win.isOpen ? '<p class="card-subtitle">Window expired. Late notes are saved without restoring the streak.</p>' : '') +
       '<div class="field hidden"><label>Session satisfaction (optional, 1–5)</label><div class="sat-row">' +
         [1, 2, 3, 4, 5].map(function (n) { return '<button type="button" class="sat-btn ' + (Number(chosenSat) === n ? 'active' : '') + '" data-sat="' + n + '">' + n + '</button>'; }).join('') +
       '</div></div>' +
@@ -2276,7 +2291,7 @@
       '<div class="field"><label for="jWentRight">What went right</label><textarea id="jWentRight" placeholder="What went well today...">' + UI.esc(existing.wentRight || '') + '</textarea></div>' +
       '<div class="field"><label for="jWentWrong">What went wrong</label><textarea id="jWentWrong" placeholder="Anything to improve...">' + UI.esc(existing.wentWrong || '') + '</textarea></div>' +
       '<div class="row">' +
-        (state.editingSavedJournal ? '<button type="button" class="btn btn-ghost" id="cancelEditJBtn" style="width:auto;">Cancel</button>' : '') +
+        ((state.editingSavedJournal || state.selectedLateDate) ? '<button type="button" class="btn btn-ghost" id="cancelEditJBtn" style="width:auto;">Cancel</button>' : '') +
         '<button type="button" class="btn btn-primary" id="saveJournalBtn">Save journal</button>' +
       '</div>' +
     '</section>';
@@ -2284,8 +2299,8 @@
     main.innerHTML = html;
     main.querySelector('#viewSavedJournalsBtn').onclick = function () { openSavedJournalsModal(main); };
     const cancelEditJ = main.querySelector('#cancelEditJBtn');
-    if (cancelEditJ) cancelEditJ.onclick = function () { state.editingSavedJournal = false; state.selectedJournalDate = null; renderJournal(main); };
-    main.querySelectorAll('[data-pick-journal]').forEach(function (btn) { btn.onclick = function () { state.editingSavedJournal = false; state.selectedJournalDate = btn.getAttribute('data-pick-journal'); renderJournal(main); }; });
+    if (cancelEditJ) cancelEditJ.onclick = function () { state.editingSavedJournal = false; state.selectedLateDate = null; state.selectedJournalDate = null; renderJournal(main); };
+    main.querySelectorAll('[data-pick-journal]').forEach(function (btn) { btn.onclick = function () { state.editingSavedJournal = false; state.selectedLateDate = null; state.selectedJournalDate = btn.getAttribute('data-pick-journal'); renderJournal(main); }; });
     main.querySelectorAll('[data-sat]').forEach(function (btn) {
       btn.onclick = function () {
         const val = Number(btn.getAttribute('data-sat'));
@@ -2294,7 +2309,7 @@
       };
     });
     main.querySelector('#saveJournalBtn').onclick = async function () {
-      const targetDate = state.selectedJournalDate;
+      const targetDate = activeDate;
       const dRec = state.days[targetDate];
       const prev = state.journals[targetDate] || null;
       const bestSet = main.querySelector('#jBestSet').value.trim();
@@ -2303,12 +2318,13 @@
       if (!bestSet && !wentRight && !wentWrong) { UI.showToast('Write at least one line to save'); return; }
       const saveNow = Date.now();
       const windowEnd = dRec && dRec.markedAt ? Number(dRec.markedAt) + D.JOURNAL_WINDOW_MS : 0;
-      const savedInWindow = Boolean((prev && prev.savedInWindow === true) || saveNow <= windowEnd);
+      const savedInWindow = Boolean((prev && prev.savedInWindow === true) || (windowEnd > 0 && saveNow <= windowEnd));
       const rec = { date: targetDate, bestSet: bestSet, wentRight: wentRight, wentWrong: wentWrong, satisfaction: chosenSat, savedAt: saveNow, savedInWindow: savedInWindow };
       await db.put('journals', rec);
       state.journals[targetDate] = rec;
       state.editingSavedJournal = false;
-      state.selectedJournalDate = null; // Clears the form & hides saved journal!
+      state.selectedLateDate = null;
+      state.selectedJournalDate = null;
       await syncRankAndAchievements(true);
       UI.showToast('Journal saved');
       render();
@@ -2349,16 +2365,36 @@
         }).join('') +
         '<button type="button" class="btn mt-8" id="saveSchedBtn">Save schedule</button>' +
       '</section>' +
-      '<section class="card"><div class="card-title"><span>Starting PRs</span></div>' +
-        '<p class="card-subtitle">Set your own PR for each exercise (Pull-Up &amp; Push-Up are max reps in 1 unbroken set).</p>' +
-        '<div class="grid-2">' +
-          '<div class="field"><label for="setPrBench">Bench Press (kg)</label><input type="number" id="setPrBench" step="0.5" min="0" value="' + ((s.prStarts && s.prStarts.bench) || 80) + '"></div>' +
-          '<div class="field"><label for="setPrSquat">Squat (kg)</label><input type="number" id="setPrSquat" step="0.5" min="0" value="' + ((s.prStarts && s.prStarts.squat) || 125) + '"></div>' +
-          '<div class="field"><label for="setPrDeadlift">Deadlift (kg)</label><input type="number" id="setPrDeadlift" step="0.5" min="0" value="' + ((s.prStarts && s.prStarts.deadlift) || 150) + '"></div>' +
-          '<div class="field"><label for="setPrPullup">Pull-Up (reps)</label><input type="number" id="setPrPullup" step="1" min="0" value="' + ((s.prStarts && s.prStarts.pullup) || 12) + '"></div>' +
-          '<div class="field"><label for="setPrPushup">Push-Up (reps)</label><input type="number" id="setPrPushup" step="1" min="0" value="' + ((s.prStarts && s.prStarts.pushup) || 50) + '"></div>' +
+      '<section class="card"><div class="card-title"><span>Profile &amp; body weight</span></div>' +
+        '<div class="field"><label for="setUserName">Your name (optional)</label><input type="text" id="setUserName" placeholder="Optional" value="' + UI.esc(s.userName || '') + '"></div>' +
+        '<div class="row">' +
+          '<input type="number" id="setBodyWeight" step="0.1" min="20" max="300" placeholder="Body weight (kg)">' +
+          '<button type="button" class="btn btn-sm btn-primary" id="saveSetWeightBtn" style="min-width:90px;">Save kg</button>' +
         '</div>' +
-        '<button type="button" class="btn mt-8" id="savePrStartsBtn">Save PRs</button>' +
+      '</section>' +
+      '<section class="card"><div class="card-title"><span>Personal Records &amp; Goals</span></div>' +
+        '<p class="card-subtitle">Set your starting strength PRs, running PRs (min &amp; sec), and 1 km goal. Blank = not set.</p>' +
+        '<div class="grid-2">' +
+          '<div class="field"><label for="setPrBench">Bench Press (kg)</label><input type="number" id="setPrBench" step="0.5" min="0" placeholder="Not set" value="' + (s.prStarts && s.prStarts.bench != null ? s.prStarts.bench : '') + '"></div>' +
+          '<div class="field"><label for="setPrSquat">Squat (kg)</label><input type="number" id="setPrSquat" step="0.5" min="0" placeholder="Not set" value="' + (s.prStarts && s.prStarts.squat != null ? s.prStarts.squat : '') + '"></div>' +
+          '<div class="field"><label for="setPrDeadlift">Deadlift (kg)</label><input type="number" id="setPrDeadlift" step="0.5" min="0" placeholder="Not set" value="' + (s.prStarts && s.prStarts.deadlift != null ? s.prStarts.deadlift : '') + '"></div>' +
+          '<div class="field"><label for="setPrPullup">Pull-Up (reps)</label><input type="number" id="setPrPullup" step="1" min="0" placeholder="Not set" value="' + (s.prStarts && s.prStarts.pullup != null ? s.prStarts.pullup : '') + '"></div>' +
+          '<div class="field"><label for="setPrPushup">Push-Up (reps)</label><input type="number" id="setPrPushup" step="1" min="0" placeholder="Not set" value="' + (s.prStarts && s.prStarts.pushup != null ? s.prStarts.pushup : '') + '"></div>' +
+        '</div>' +
+        '<div class="divider"></div>' +
+        '<div class="field"><label>1 km target time (min / sec)</label><div class="grid-2">' +
+          '<input type="number" id="setRunTargetMin" min="0" placeholder="Min" value="' + (s.runTargets && s.runTargets[s.primaryRunnerId || 'me'] ? Math.floor(s.runTargets[s.primaryRunnerId || 'me'] / 60) : '') + '">' +
+          '<input type="number" id="setRunTargetSec" min="0" max="59" placeholder="Sec" value="' + (s.runTargets && s.runTargets[s.primaryRunnerId || 'me'] ? (s.runTargets[s.primaryRunnerId || 'me'] % 60) : '') + '">' +
+        '</div></div>' +
+        [400, 1000, 3000, 5000].map(function (dist) {
+          const curS = s.runPrStarts && Number(s.runPrStarts[dist]) > 0 ? Number(s.runPrStarts[dist]) : null;
+          const lbl = dist >= 1000 ? (dist / 1000) + ' km PR' : dist + ' m PR';
+          return '<div class="field"><label>' + lbl + ' (min / sec)</label><div class="grid-2">' +
+            '<input type="number" min="0" placeholder="Min" data-rpr-min="' + dist + '" value="' + (curS != null ? Math.floor(curS / 60) : '') + '">' +
+            '<input type="number" min="0" max="59" placeholder="Sec" data-rpr-sec="' + dist + '" value="' + (curS != null ? (curS % 60) : '') + '">' +
+          '</div></div>';
+        }).join('') +
+        '<button type="button" class="btn btn-primary mt-8" id="savePrStartsBtn">Save records &amp; goals</button>' +
       '</section>' +
       '<section class="card"><div class="card-title"><span>Links & tendon block</span></div>' +
         '<div class="field"><label>Sunday stretch YouTube URL</label><input type="url" id="stretchUrlInput" value="' + UI.esc(s.sundayStretchUrl || '') + '"></div>' +
@@ -2432,26 +2468,63 @@
       state.scheduleHistory = await db.getAllScheduleHistory();
       UI.showToast('Schedule updated for today forward');
     };
+    main.querySelector('#setUserName').onchange = function (e) {
+      state.settings.userName = e.target.value.trim();
+      db.saveSettings(state.settings);
+    };
+    main.querySelector('#saveSetWeightBtn').onclick = async function () {
+      const val = Number(main.querySelector('#setBodyWeight').value);
+      if (!Number.isFinite(val) || val < 20 || val > 300) { UI.showToast('Enter a valid body weight (kg)'); return; }
+      await db.put('weights', { date: state.todayKey, weight: Math.round(val * 10) / 10, updatedAt: Date.now() });
+      state.weights = await db.getAllWeightsSortedAsc();
+      main.querySelector('#setBodyWeight').value = '';
+      UI.showToast('Body weight saved');
+    };
     main.querySelector('#savePrStartsBtn').onclick = async function () {
-      const bench = Number(main.querySelector('#setPrBench').value);
-      const squat = Number(main.querySelector('#setPrSquat').value);
-      const deadlift = Number(main.querySelector('#setPrDeadlift').value);
-      const pullup = Number(main.querySelector('#setPrPullup').value);
-      const pushup = Number(main.querySelector('#setPrPushup').value);
+      function parseOptNum(sel, isInt) {
+        const raw = main.querySelector(sel).value.trim();
+        if (raw === '') return null;
+        const v = Number(raw);
+        if (!Number.isFinite(v) || v <= 0) return null;
+        return isInt ? Math.round(v) : v;
+      }
       state.settings.prStarts = {
-        bench: Number.isFinite(bench) && bench >= 0 ? bench : 0,
-        squat: Number.isFinite(squat) && squat >= 0 ? squat : 0,
-        deadlift: Number.isFinite(deadlift) && deadlift >= 0 ? deadlift : 0,
-        pullup: Number.isFinite(pullup) && pullup >= 0 ? Math.round(pullup) : 0,
-        pushup: Number.isFinite(pushup) && pushup >= 0 ? Math.round(pushup) : 0
+        bench: parseOptNum('#setPrBench', false),
+        squat: parseOptNum('#setPrSquat', false),
+        deadlift: parseOptNum('#setPrDeadlift', false),
+        pullup: parseOptNum('#setPrPullup', true),
+        pushup: parseOptNum('#setPrPushup', true)
       };
       state.settings.maxes = {
         bench: state.settings.prStarts.bench,
         squat: state.settings.prStarts.squat,
         deadlift: state.settings.prStarts.deadlift
       };
+      const rnId = state.settings.primaryRunnerId || 'me';
+      const tmRaw = main.querySelector('#setRunTargetMin').value.trim();
+      const tsRaw = main.querySelector('#setRunTargetSec').value.trim();
+      if (!state.settings.runTargets) state.settings.runTargets = {};
+      if (tmRaw === '' && tsRaw === '') {
+        state.settings.runTargets[rnId] = null;
+      } else {
+        const tm = Number(tmRaw) || 0, ts = Number(tsRaw) || 0;
+        if (ts < 0 || ts > 59 || tm < 0 || (tm * 60 + ts) <= 0) { UI.showToast('Target seconds must be 0–59'); return; }
+        state.settings.runTargets[rnId] = tm * 60 + ts;
+      }
+      const nextRunPrs = {};
+      for (const dist of [400, 1000, 3000, 5000]) {
+        const rm = main.querySelector('[data-rpr-min="' + dist + '"]').value.trim();
+        const rs = main.querySelector('[data-rpr-sec="' + dist + '"]').value.trim();
+        if (rm === '' && rs === '') nextRunPrs[dist] = null;
+        else {
+          const m = Number(rm) || 0, sec = Number(rs) || 0;
+          if (sec < 0 || sec > 59 || m < 0 || (m * 60 + sec) <= 0) { UI.showToast('PR seconds must be 0–59'); return; }
+          nextRunPrs[dist] = m * 60 + sec;
+        }
+      }
+      state.settings.runPrStarts = nextRunPrs;
       await db.saveSettings(state.settings);
-      UI.showToast('PRs saved');
+      UI.showToast('Personal records & goals saved');
     };
     main.querySelector('#saveLinksBtn').onclick = async function () {
       state.settings.sundayStretchUrl = main.querySelector('#stretchUrlInput').value.trim();
