@@ -733,15 +733,27 @@
 
     let html = '';
 
+    const todayRec = state.days[state.todayKey] || null;
+    const todayStatus = todayRec ? todayRec.status : null;
+    const lockFull = (todayStatus === 'minimum' || todayStatus === 'shield');
+    const lockMin = (todayStatus === 'full' || todayStatus === 'shield');
+    const lockShield = (todayStatus === 'full' || todayStatus === 'minimum');
+
     // 1. TODAY'S MISSION CARD
     html += '<section class="card">' +
       '<div class="mission-kicker">Today\'s mission</div>' +
       '<h2 class="mission-title">' + UI.esc(isSun ? 'Sunday stretch' : planInfo.label) + '</h2>' +
       '<p class="mission-muscles">' + UI.esc(getMusclesSubtitle(planInfo)) + '</p>' +
-      '<button type="button" class="btn btn-primary" id="todayMissionBtn">' + UI.esc(ctaLabel) + '</button>' +
+      (lockFull
+        ? '<button type="button" class="btn" id="todayMissionBtn" disabled style="opacity:0.45;">' + (todayStatus === 'minimum' ? 'Bare minimum logged today' : 'Shield active today') + '</button>'
+        : '<button type="button" class="btn btn-primary" id="todayMissionBtn">' + UI.esc(ctaLabel) + '</button>') +
       '<div class="mission-actions-row">' +
-        '<button type="button" class="text-link-btn" id="todayBareMinBtn">Bare minimum</button>' +
-        '<button type="button" class="text-link-btn" id="todayShieldBtn">Shield</button>' +
+        (lockMin
+          ? '<span class="text-link-btn" style="opacity:0.32;pointer-events:none;">Bare minimum</span>'
+          : '<button type="button" class="text-link-btn" id="todayBareMinBtn">' + (todayStatus === 'minimum' ? '✓ Bare minimum' : 'Bare minimum') + '</button>') +
+        (lockShield
+          ? '<span class="text-link-btn" style="opacity:0.32;pointer-events:none;">Shield</span>'
+          : '<button type="button" class="text-link-btn" id="todayShieldBtn">' + (todayStatus === 'shield' ? '✓ Shield' : 'Shield') + '</button>') +
       '</div>' +
     '</section>';
 
@@ -814,8 +826,10 @@
       state.tab = 'workout';
       render();
     };
-    main.querySelector('#todayBareMinBtn').onclick = openBareMinPage;
-    main.querySelector('#todayShieldBtn').onclick = openShieldModal;
+    const bmBtn = main.querySelector('#todayBareMinBtn');
+    if (bmBtn) bmBtn.onclick = openBareMinPage;
+    const shBtn = main.querySelector('#todayShieldBtn');
+    if (shBtn) shBtn.onclick = openShieldModal;
     main.querySelector('#homeRankCard').onclick = function () { openAllRanksModal(rankInfo, xpInfo); };
     main.querySelector('#openProteinBtn').onclick = function () { state.tab = 'protein'; render(); };
     main.querySelector('#openRunningBtn').onclick = function () { state.tab = 'running'; render(); };
@@ -982,6 +996,19 @@
   }
 
   function renderWorkout(main) {
+    // If today is already logged as Minimum or Shield (and not editing a past workout), hide Full workout form
+    const todayRec = state.days[state.todayKey] || null;
+    if (!state.editingWorkoutDate && todayRec && (todayRec.status === 'minimum' || todayRec.status === 'shield')) {
+      const label = todayRec.status === 'minimum' ? 'Bare minimum' : 'Shield';
+      main.innerHTML = '<section class="card" style="text-align:center;padding:28px 18px;">' +
+        '<div class="card-title" style="justify-content:center;">Today is logged as ' + label + '</div>' +
+        '<p class="muted" style="margin:0 0 14px;">Delete today\'s entry under History to unlock the other options.</p>' +
+        '<button type="button" class="btn btn-primary" id="lockedGoHistoryBtn">Open History</button>' +
+      '</section>';
+      main.querySelector('#lockedGoHistoryBtn').onclick = function () { state.tab = 'history'; render(); };
+      return;
+    }
+
     if (!state.workoutDraft) {
       main.innerHTML = '<div class="card"><p class="muted">Loading workout...</p></div>';
       prepareWorkoutDraft().then(function () { render(); });
@@ -1338,26 +1365,75 @@
   function renderWorkoutHistory(main) {
     let html = '<section class="card">' +
       '<div class="card-title"><span>Workout history</span><button type="button" class="btn btn-sm btn-ghost" id="backToWorkoutBtn">Back</button></div>' +
-      '<p class="card-subtitle" style="margin-bottom:0;">Editing or deleting safely recomputes PRs, coverage, and XP.</p></section>';
+      '<p class="card-subtitle" style="margin-bottom:0;">Deleting an entry unlocks other options for that day and recomputes PRs.</p></section>';
 
-    if (state.workouts.length === 0) {
-      html += '<section class="card"><p class="muted" style="margin:0;">No saved workouts yet.</p></section>';
+    // Combine full workouts AND Minimum/Shield day entries so any day can be deleted to unlock other options
+    const entriesMap = {};
+    state.workouts.forEach(function (w) {
+      entriesMap[w.date] = { date: w.date, type: 'full', workout: w, dayRec: state.days[w.date] || null };
+    });
+    Object.keys(state.days).forEach(function (dk) {
+      const d = state.days[dk];
+      if (!entriesMap[dk] && d && (d.status === 'minimum' || d.status === 'shield')) {
+        entriesMap[dk] = { date: dk, type: d.status, workout: null, dayRec: d };
+      }
+    });
+    const allDatesDesc = Object.keys(entriesMap).sort().reverse();
+
+    if (allDatesDesc.length === 0) {
+      html += '<section class="card"><p class="muted" style="margin:0;">No saved workouts or entries yet.</p></section>';
     } else {
-      state.workouts.forEach(function (w) {
-        const conf = (w.exercises || []).filter(function (e) { return !e.skipped && e.confirmed !== false; }).length;
-        html += '<section class="card">' +
-          '<div class="row-between">' +
-            '<div><strong style="font-size:15px;">' + UI.esc(w.templateName || w.templateId) + '</strong>' +
-            '<div class="muted" style="font-size:12px;">' + Dates.formatShortDate(w.date) + ' · ' + conf + ' exercises' + (w.durationMinutes ? ' · ' + w.durationMinutes + ' min' : '') + '</div></div>' +
-            '<div class="row">' +
-              '<button type="button" class="btn btn-sm" data-edit-hist="' + w.date + '" style="min-height:36px;">Edit</button>' +
-              '<button type="button" class="btn btn-sm btn-muted-danger" data-del-hist="' + w.date + '" style="min-height:36px;">Delete</button>' +
+      allDatesDesc.forEach(function (dk) {
+        const entry = entriesMap[dk];
+        if (entry.type === 'full') {
+          const w = entry.workout;
+          const conf = (w.exercises || []).filter(function (e) { return !e.skipped && e.confirmed !== false; }).length;
+          html += '<section class="card">' +
+            '<div class="row-between">' +
+              '<div><strong style="font-size:15px;">' + UI.esc(w.templateName || w.templateId) + '</strong>' +
+              '<div class="muted" style="font-size:12px;">' + Dates.formatShortDate(w.date) + ' · ' + conf + ' exercises</div></div>' +
+              '<div class="row">' +
+                '<button type="button" class="btn btn-sm" data-edit-hist="' + w.date + '" style="min-height:36px;">Edit</button>' +
+                '<button type="button" class="btn btn-sm btn-muted-danger" data-del-hist="' + w.date + '" style="min-height:36px;">Delete</button>' +
+              '</div>' +
             '</div>' +
-          '</div>' +
-        '</section>';
+          '</section>';
+        } else {
+          const d = entry.dayRec;
+          const title = entry.type === 'minimum' ? 'Bare minimum' : 'Shield';
+          const reason = entry.type === 'minimum' ? (d.minReason || '') : (d.shieldReason || '');
+          html += '<section class="card">' +
+            '<div class="row-between">' +
+              '<div><strong style="font-size:15px;">' + title + '</strong>' +
+              '<div class="muted" style="font-size:12px;">' + Dates.formatShortDate(dk) + (reason ? ' · ' + UI.esc(reason) : '') + '</div></div>' +
+              '<button type="button" class="btn btn-sm btn-muted-danger" data-del-day="' + dk + '" style="min-height:36px;">Delete</button>' +
+            '</div>' +
+          '</section>';
+        }
       });
     }
     main.innerHTML = html;
+
+    main.querySelectorAll('[data-del-day]').forEach(function (btn) {
+      btn.onclick = function () {
+        const dk = btn.getAttribute('data-del-day');
+        UI.openModal(
+          '<h2 class="card-title">Delete entry?</h2><p class="card-subtitle">Deletes the entry for ' + Dates.formatShortDate(dk) + ' and unlocks Full / Bare minimum / Shield for that day.</p>' +
+          '<div class="grid-2 mt-12"><button type="button" class="btn btn-ghost" id="ddDayCancel">Cancel</button><button type="button" class="btn btn-muted-danger" id="ddDayConfirm">Delete</button></div>',
+          function (sheet) {
+            sheet.querySelector('#ddDayCancel').onclick = UI.closeModal;
+            sheet.querySelector('#ddDayConfirm').onclick = async function () {
+              await db.remove('days', dk);
+              delete state.days[dk];
+              await syncRankAndAchievements(false);
+              UI.closeModal();
+              UI.showToast('Entry deleted — options unlocked');
+              renderWorkoutHistory(main);
+            };
+          }
+        );
+      };
+    });
 
     main.querySelector('#backToWorkoutBtn').onclick = function () { state.tab = 'workout'; render(); };
     main.querySelectorAll('[data-edit-hist]').forEach(function (btn) {
