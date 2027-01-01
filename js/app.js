@@ -2103,43 +2103,113 @@
     };
   }
 
-  /* ==================== JOURNAL (48h + OPTIONAL 1-5 SATISFACTION) ==================== */
+  /* ==================== JOURNAL (CLEAN: SAVED ENTRIES HIDE + 24h WINDOW) ==================== */
+
+  function openSavedJournalsModal(main) {
+    const savedDates = Object.keys(state.journals || {})
+      .filter(function (d) { return Dates.hasJournalContent(state.journals[d]); })
+      .sort()
+      .reverse();
+
+    let body = '<h2 class="card-title"><span>Saved journals</span><span class="chip chip-full">' + savedDates.length + '</span></h2>';
+    if (savedDates.length === 0) {
+      body += '<p class="muted">No saved journals yet.</p>';
+    } else {
+      body += savedDates.map(function (dk) {
+        const j = state.journals[dk];
+        return '<div class="list-row" style="flex-direction:column;align-items:stretch;gap:4px;">' +
+          '<div class="row-between"><strong>' + Dates.formatShortDate(dk) + '</strong>' +
+            '<button type="button" class="btn btn-sm btn-ghost" data-edit-saved-j="' + dk + '" style="min-height:30px;padding:2px 8px;">Edit</button>' +
+          '</div>' +
+          (j.bestSet ? '<div class="muted"><strong style="color:var(--text);">Best set:</strong> ' + UI.esc(j.bestSet) + '</div>' : '') +
+          (j.wentRight ? '<div class="muted"><strong style="color:var(--text);">Went right:</strong> ' + UI.esc(j.wentRight) + '</div>' : '') +
+          (j.wentWrong ? '<div class="muted"><strong style="color:var(--text);">Went wrong:</strong> ' + UI.esc(j.wentWrong) + '</div>' : '') +
+        '</div>';
+      }).join('');
+    }
+    body += '<button type="button" class="btn btn-primary mt-12" id="sjCloseBtn">Done</button>';
+
+    UI.openModal(body, function (sheet) {
+      sheet.querySelector('#sjCloseBtn').onclick = UI.closeModal;
+      sheet.querySelectorAll('[data-edit-saved-j]').forEach(function (btn) {
+        btn.onclick = function () {
+          state.selectedJournalDate = btn.getAttribute('data-edit-saved-j');
+          state.editingSavedJournal = true;
+          UI.closeModal();
+          renderJournal(main);
+        };
+      });
+    });
+  }
 
   function renderJournal(main) {
     const opts = getScheduleOpts();
     const nowMs = Date.now();
     const jInfo = Dates.computeJournalStreak(state.days, state.journals, nowMs, state.todayKey, opts);
-    const markedDates = Object.keys(state.days).filter(function (k) { const d = state.days[k]; return d && (d.status === 'full' || d.status === 'minimum'); }).sort().reverse();
-    if (!state.selectedJournalDate || !state.days[state.selectedJournalDate]) {
-      state.selectedJournalDate = jInfo.openWindows.length > 0 ? jInfo.openWindows[0].date : (markedDates[0] || null);
+    const unsavedOpen = jInfo.openWindows; // Only unsaved open 24h windows!
+    const savedCount = Object.keys(state.journals || {}).filter(function (d) { return Dates.hasJournalContent(state.journals[d]); }).length;
+
+    if (!state.editingSavedJournal) {
+      if (unsavedOpen.length > 0 && (!state.selectedJournalDate || !unsavedOpen.some(function (w) { return w.date === state.selectedJournalDate; }))) {
+        state.selectedJournalDate = unsavedOpen[0].date;
+      } else if (unsavedOpen.length === 0) {
+        state.selectedJournalDate = null;
+      }
     }
 
-    let html = '<section class="card"><div class="card-title"><span>Journal streak</span><span class="chip chip-full">' + jInfo.current + '</span></div><p class="card-subtitle" style="margin-bottom:0;">48-hour window opens when a day is marked. Entries belong to the workout date.</p></section>';
-    if (jInfo.openWindows.length > 0) {
-      html += '<section class="card"><div class="card-title"><span>Open right now</span><span class="chip chip-open">' + jInfo.openWindows.length + '</span></div>' +
-        jInfo.openWindows.map(function (w) {
-          return '<div class="open-journal-item"><div><strong>' + Dates.formatShortDate(w.date) + (w.savedInWindow ? ' ✓' : '') + '</strong><div class="countdown-text" data-window-end="' + w.windowEnd + '">' + Dates.formatCountdown(w.msRemaining) + '</div></div><button type="button" class="btn btn-sm" data-pick-journal="' + w.date + '">Open</button></div>';
+    let html = '<section class="card">' +
+      '<div class="card-title" style="margin-bottom:0;">' +
+        '<span>Journal streak</span>' +
+        '<div class="row">' +
+          '<button type="button" class="btn btn-sm btn-ghost" id="viewSavedJournalsBtn" style="min-height:34px;">Saved (' + savedCount + ')</button>' +
+          '<span class="chip chip-full">' + jInfo.current + '</span>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+
+    if (unsavedOpen.length > 1) {
+      html += '<section class="card"><div class="card-title"><span>Open now</span><span class="chip chip-open">' + unsavedOpen.length + '</span></div>' +
+        unsavedOpen.map(function (w) {
+          return '<div class="list-row"><div><strong>' + Dates.formatShortDate(w.date) + '</strong><div class="countdown-text" data-window-end="' + w.windowEnd + '">' + Dates.formatCountdown(w.msRemaining) + '</div></div><button type="button" class="btn btn-sm" data-pick-journal="' + w.date + '">Write</button></div>';
         }).join('') + '</section>';
     }
-    if (!state.selectedJournalDate) { main.innerHTML = html + '<section class="card"><p class="muted" style="margin:0;">Complete a workout or bare minimum to open a 48h journal.</p></section>'; return; }
+
+    if (!state.selectedJournalDate) {
+      html += '<section class="card" style="text-align:center;padding:28px 18px;">' +
+        '<div style="font-size:17px;font-weight:700;margin-bottom:6px;">All caught up</div>' +
+        '<p class="muted" style="margin:0;">Come back tomorrow to journal.</p>' +
+      '</section>';
+      main.innerHTML = html;
+      main.querySelector('#viewSavedJournalsBtn').onclick = function () { openSavedJournalsModal(main); };
+      return;
+    }
 
     const dayRec = state.days[state.selectedJournalDate];
     const existing = state.journals[state.selectedJournalDate] || { bestSet: '', wentRight: '', wentWrong: '', satisfaction: null };
     const win = Dates.getJournalWindowState(dayRec, existing, nowMs);
     let chosenSat = existing.satisfaction || null;
 
-    html += '<section class="card ' + (win.isOpen ? 'card-accent' : '') + '">' +
-      '<div class="card-title"><span>' + Dates.formatShortDate(state.selectedJournalDate) + '</span>' + (win.isOpen ? '<span class="countdown-text" data-window-end="' + win.windowEnd + '">' + Dates.formatCountdown(win.msRemaining) + '</span>' : '<span class="chip chip-missed">Closed</span>') + '</div>' +
+    html += '<section class="card">' +
+      '<div class="card-title"><span>' + Dates.formatShortDate(state.selectedJournalDate) + '</span>' +
+        (win.isOpen ? '<span class="countdown-text" data-window-end="' + win.windowEnd + '">' + Dates.formatCountdown(win.msRemaining) + '</span>' : '<span class="chip chip-missed">Closed</span>') +
+      '</div>' +
       '<div class="field hidden"><label>Session satisfaction (optional, 1–5)</label><div class="sat-row">' +
         [1, 2, 3, 4, 5].map(function (n) { return '<button type="button" class="sat-btn ' + (Number(chosenSat) === n ? 'active' : '') + '" data-sat="' + n + '">' + n + '</button>'; }).join('') +
       '</div></div>' +
-      '<div class="field"><label for="jBestSet">Best set</label><input type="text" id="jBestSet" value="' + UI.esc(existing.bestSet || '') + '"></div>' +
-      '<div class="field"><label for="jWentRight">What went right</label><textarea id="jWentRight">' + UI.esc(existing.wentRight || '') + '</textarea></div>' +
-      '<div class="field"><label for="jWentWrong">What went wrong</label><textarea id="jWentWrong">' + UI.esc(existing.wentWrong || '') + '</textarea></div>' +
-      '<button type="button" class="btn btn-primary" id="saveJournalBtn">Save journal</button></section>';
+      '<div class="field"><label for="jBestSet">Best set</label><input type="text" id="jBestSet" placeholder="e.g. Bench 82 kg × 5" value="' + UI.esc(existing.bestSet || '') + '"></div>' +
+      '<div class="field"><label for="jWentRight">What went right</label><textarea id="jWentRight" placeholder="What went well today...">' + UI.esc(existing.wentRight || '') + '</textarea></div>' +
+      '<div class="field"><label for="jWentWrong">What went wrong</label><textarea id="jWentWrong" placeholder="Anything to improve...">' + UI.esc(existing.wentWrong || '') + '</textarea></div>' +
+      '<div class="row">' +
+        (state.editingSavedJournal ? '<button type="button" class="btn btn-ghost" id="cancelEditJBtn" style="width:auto;">Cancel</button>' : '') +
+        '<button type="button" class="btn btn-primary" id="saveJournalBtn">Save journal</button>' +
+      '</div>' +
+    '</section>';
 
     main.innerHTML = html;
-    main.querySelectorAll('[data-pick-journal]').forEach(function (btn) { btn.onclick = function () { state.selectedJournalDate = btn.getAttribute('data-pick-journal'); renderJournal(main); }; });
+    main.querySelector('#viewSavedJournalsBtn').onclick = function () { openSavedJournalsModal(main); };
+    const cancelEditJ = main.querySelector('#cancelEditJBtn');
+    if (cancelEditJ) cancelEditJ.onclick = function () { state.editingSavedJournal = false; state.selectedJournalDate = null; renderJournal(main); };
+    main.querySelectorAll('[data-pick-journal]').forEach(function (btn) { btn.onclick = function () { state.editingSavedJournal = false; state.selectedJournalDate = btn.getAttribute('data-pick-journal'); renderJournal(main); }; });
     main.querySelectorAll('[data-sat]').forEach(function (btn) {
       btn.onclick = function () {
         const val = Number(btn.getAttribute('data-sat'));
@@ -2154,14 +2224,17 @@
       const bestSet = main.querySelector('#jBestSet').value.trim();
       const wentRight = main.querySelector('#jWentRight').value.trim();
       const wentWrong = main.querySelector('#jWentWrong').value.trim();
+      if (!bestSet && !wentRight && !wentWrong) { UI.showToast('Write at least one line to save'); return; }
       const saveNow = Date.now();
       const windowEnd = dRec && dRec.markedAt ? Number(dRec.markedAt) + D.JOURNAL_WINDOW_MS : 0;
-      const savedInWindow = Boolean((bestSet || wentRight || wentWrong) && ((prev && prev.savedInWindow === true) || saveNow <= windowEnd));
+      const savedInWindow = Boolean((prev && prev.savedInWindow === true) || saveNow <= windowEnd);
       const rec = { date: targetDate, bestSet: bestSet, wentRight: wentRight, wentWrong: wentWrong, satisfaction: chosenSat, savedAt: saveNow, savedInWindow: savedInWindow };
       await db.put('journals', rec);
       state.journals[targetDate] = rec;
+      state.editingSavedJournal = false;
+      state.selectedJournalDate = null; // Clears the form & hides saved journal!
       await syncRankAndAchievements(true);
-      UI.showToast(savedInWindow ? 'Journal saved inside 48h window' : 'Note saved (outside streak window)');
+      UI.showToast('Journal saved');
       render();
     };
   }

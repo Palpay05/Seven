@@ -1,7 +1,7 @@
 /* SEVEN - Service Worker (offline-first, relative paths, update prompt) */
 'use strict';
 
-const CACHE_VERSION = 'seven-v5.3.0';
+const CACHE_VERSION = 'seven-v5.4.0';
 const APP_SHELL = [
   './',
   './index.html',

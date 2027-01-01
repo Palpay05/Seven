@@ -7,7 +7,7 @@
   const BACKUP_SCHEMA_VERSION = 5;
   const APP_VERSION = '5.0.0';
   const BACKUP_REMINDER_DAYS = 30;
-  const JOURNAL_WINDOW_HOURS = 48;
+  const JOURNAL_WINDOW_HOURS = 24;
   const JOURNAL_WINDOW_MS = JOURNAL_WINDOW_HOURS * 60 * 60 * 1000;
   const MAX_PHOTO_BYTES = 150000; // 150 KB decimal hard cap
 

@@ -1,7 +1,7 @@
 {
-  "name": "SEVEN Gym Tracker",
+  "name": "SEVEN",
   "short_name": "SEVEN",
-  "description": "Personal offline gym tracker. Show up every day, get stronger, log in under 2 minutes.",
+  "description": "Personal offline tracker.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

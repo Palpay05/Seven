@@ -1,8 +1,8 @@
-/* SEVEN - Local date, streak, and 48-hour journal window rules */
+/* SEVEN - Local date, streak, and 24-hour journal window rules */
 (function (root) {
   'use strict';
 
-  const JOURNAL_WINDOW_MS = 48 * 60 * 60 * 1000;
+  const JOURNAL_WINDOW_MS = 24 * 60 * 60 * 1000;
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTH_NAMES = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -312,7 +312,7 @@
       if (!dayRec || (dayRec.status !== 'full' && dayRec.status !== 'minimum')) continue;
       const journalRec = journalsMap[date] || null;
       const win = getJournalWindowState(dayRec, journalRec, now);
-      if (win.isOpen) {
+      if (win.isOpen && !win.saved) {
         results.push({
           date: date,
           dayStatus: dayRec.status,
