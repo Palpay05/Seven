@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SEVEN v3 - Isolated IndexedDB Tests</title>
+  <style>
+    body { background: #0B0B0D; color: #F2F2F2; font-family: system-ui, -apple-system, sans-serif; padding: 20px; max-width: 640px; margin: 0 auto; }
+    h1 { color: #FFD100; margin-top: 0; }
+    .item { background: #16161A; border: 1px solid #26262E; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; font-size: 14px; }
+    .pass { border-color: #6FA783; }
+    .fail { border-color: #696970; color: #E4E4E7; }
+    button { background: #FFD100; color: #0B0B0D; border: none; border-radius: 10px; padding: 12px 18px; font-weight: 700; cursor: pointer; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <h1>SEVEN v3 Tests</h1>
+  <p style="color:#A1A1AA;font-size:14px;">Uses isolated IndexedDB <code>seven_test_db</code>. Never touches your real <code>seven_db</code>.</p>
+  <button id="runBtn" type="button">Run Tests</button>
+  <div id="output"></div>
+
+  <script src="../js/defaults.js"></script>
+  <script src="../js/dates.js"></script>
+  <script src="../js/db.js"></script>
+  <script src="../js/backup.js"></script>
+  <script src="../js/progress.js"></script>
+  <script src="../js/running.js"></script>
+  <script src="../js/step3.js"></script>
+  <script>
+    const TEST_DB = 'seven_test_db';
+    function delDB() { return new Promise(r => { const q = indexedDB.deleteDatabase(TEST_DB); q.onsuccess = q.onerror = q.onblocked = () => r(); }); }
+    function assert(c, m) { if (!c) throw new Error(m); }
+
+    async function runAll() {
+      const out = document.getElementById('output'); out.innerHTML = '';
+      let pass = 0, total = 0;
+      async function check(name, fn) {
+        total++; const d = document.createElement('div');
+        try { await fn(); pass++; d.className = 'item pass'; d.textContent = 'PASS: ' + name; }
+        catch (e) { d.className = 'item fail'; d.textContent = 'FAIL: ' + name + ' — ' + e.message; }
+        out.appendChild(d);
+      }
+
+      await delDB();
+      await check('Migration v4 -> v5 preserves existing data and adds drafts, achievements, scheduleHistory', async () => {
+        const db4 = window.SevenDB.createDB(TEST_DB, 4);
+        await db4.ensureDefaults();
+        await db4.put('days', { date: '2027-01-01', status: 'full', markedAt: Date.now() });
+        await db4.put('runs', { id: 'r1', runnerId: 'me', date: '2027-01-01', km: 1, timeMinutes: 3.9167 });
+        await db4.close();
+
+        const db5 = window.SevenDB.createDB(TEST_DB, 5);
+        const days = await db5.getAllDaysMap();
+        assert(days['2027-01-01'] && days['2027-01-01'].status === 'full', 'v4 day lost!');
+        await db5.put('drafts', { id: 'draft-2027-01-02', date: '2027-01-02', exercises: [] });
+        await db5.put('achievements', { id: 'personal_best', unlockedAt: '2027-01-02' });
+        await db5.put('scheduleHistory', { effectiveFrom: '2027-01-02', weekSchedule: { 1: 'pushA', 0: 'rest' } });
+
+        const payload = await window.SevenBackup.buildBackupPayload(db5);
+        const valid = window.SevenBackup.validateBackupObject(payload);
+        assert(valid.valid && valid.summary.draftsCount === 1 && valid.summary.achievementsCount === 1 && valid.summary.scheduleHistoryCount === 1, 'v5 backup missing stores');
+        await db5.close();
+      });
+      await delDB();
+
+      const p = document.createElement('p');
+      p.style.fontWeight = '700';
+      p.style.color = pass === total ? '#FFD100' : '#A1A1AA';
+      p.textContent = pass + '/' + total + ' passed (seven_test_db cleaned up)';
+      out.appendChild(p);
+    }
+    document.getElementById('runBtn').onclick = runAll;
+    runAll();
+  </script>
+</body>
+</html>
